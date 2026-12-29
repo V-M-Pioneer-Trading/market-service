@@ -28,6 +28,11 @@ Package root `de.vnm.market`. The pull request that adds a file adds its row.
 | `config/MongoConfig` | The `MongoClient` and `market` `MongoDatabase` beans; neither connects at startup | `MongoSettings` |
 | `config/SchedulingConfig` | Turns timers on | |
 | `config/OpenApiConfig` | What the spec says about itself, fixed for reproducible bytes | |
+| `config/IntrospectionConfig` | The introspection client from `AUTH_INTROSPECTION_URL` and `_SECRET` (both required, read raw), its interceptor on every handler, the startup audit | `introspection` |
+| `config/CorsConfig` | Browser access to `/api/**` from `CORS_ALLOWED_ORIGIN` | |
+| `introspection/` | Asks auth-service what a bearer token carries, and the rules applied to the answer (copy) | |
+| `introspection/web/` | The four declarations (`@IgnoreCredentials`, `@AllowPublic`, `@RequireSession`, `@RequireScope`), their interceptor and audit (copy) | `introspection`, `auth` |
+| `auth/` | The verified `Session` and the request attributes it is handed over in (copy) | |
 
 In tests, `support/TestEnvironment` gives every `@SpringBootTest` its environment.
 
@@ -38,7 +43,7 @@ In tests, `support/TestEnvironment` gives every `@SpringBootTest` its environmen
 - Only `client` performs HTTP, plus the introspection client's one call to auth-service. Only
   `repository` talks to MongoDB.
 - `introspection` (who is calling) is a copy of navigation-service's and imports nothing from
-  the rest of the service. Both copies are bound by meta's `fixtures/introspection.json`: a
+  the rest of the service (its `web` adapter hands the caller over as `auth.Session`). Both copies are bound by meta's `fixtures/introspection.json`: a
   change starts there, then goes into both.
 
 ## Invariants

@@ -14,7 +14,7 @@ and trade opportunities (meta#482) follow.
 
 ```sh
 docker run -d -p 127.0.0.1:27017:27017 mongo:8.0   # the store
-./gradlew bootRun                                  # http://localhost:3006/health
+./gradlew bootRun                                  # http://localhost:3006/health (needs the AUTH_* variables)
 ./gradlew test                                     # starts its own MongoDB container
 ./gradlew openapi                                  # regenerates openapi.json
 ```
@@ -23,6 +23,9 @@ docker run -d -p 127.0.0.1:27017:27017 mongo:8.0   # the store
 |----------|---------|
 | `MONGODB_SRV_HOST` | Production only: the Atlas cluster's SRV host (host only, no scheme). TLS, and sign-in as the host's AWS role; there is no password. |
 | `MONGODB_URI` | Used when no SRV host is set. Default `mongodb://localhost:27017`. |
+| `AUTH_INTROSPECTION_URL` | Required. The full URL of auth-service's `/auth/v1/introspect`. |
+| `AUTH_INTROSPECTION_SECRET` | Required. The introspection caller secret. |
+| `CORS_ALLOWED_ORIGIN` | Comma-separated browser origins for `/api/**`. Default `http://localhost:3000`. |
 
 Health is `{"status":"ok","store":"up"}` or `"store":"down"`, always 200.
 
