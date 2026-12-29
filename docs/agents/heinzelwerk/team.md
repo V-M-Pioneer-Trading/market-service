@@ -9,7 +9,7 @@ How heinzelwerk agents work in this repo. Mode rules (single repo vs workspace) 
   - `./gradlew test` (needs Docker: the tests start their own MongoDB container, never Atlas)
   - `git ls-files --error-unmatch openapi.json > /dev/null && rm openapi.json && ./gradlew openapi && git diff --exit-code -- openapi.json`
   - `docker buildx build --platform linux/arm64 .` (may be left to CI: write `ci` in the done note)
-- **Verified against**: nothing yet; the checks exist from the first code pull request on (V-M-Pioneer-Trading/meta#479)
+- **Verified against**: the first code pull request (V-M-Pioneer-Trading/meta#479): the Gradle and actionlint checks ran locally on Windows without shellcheck; the image was built for amd64 only, arm64 is left to CI
 - **Coding standards**: none: smell baseline only; plus `CLAUDE.md` "### Dependency rules" and "## Invariants"; line endings `.gitattributes`
 - **Risk areas** (validator reviews diffs touching these on Opus). Each entry is a path or a described kind of change, plus why it is risky:
   - Merge to `main` deploys to production: `.github/workflows/container.yml`

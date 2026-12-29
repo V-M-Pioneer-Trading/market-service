@@ -20,6 +20,16 @@ Package root `de.vnm.market`. The pull request that adds a file adds its row.
 
 | File | Owns | Depends on |
 |------|------|------------|
+| `MarketServiceApplication` | Boot entry; Spring Boot's Mongo auto-configuration is off | |
+| `api/HealthController` | `/health` and `/api/market/health`: `{"status":"ok","store":"up"\|"down"}`, always 200, from memory | `service/StoreProbe` |
+| `service/StoreProbe` | Every 10 s, one read of `universe_state`; remembers whether it worked (`down` until the first success) | `repository` |
+| `repository/UniverseStateRepository` | The `universe_state` document: which game reset the stored data belongs to | the `market` database bean |
+| `config/MongoSettings` | Address, sign-in and limits of the store (`MONGODB_SRV_HOST`, else `MONGODB_URI`) | |
+| `config/MongoConfig` | The `MongoClient` and `market` `MongoDatabase` beans; neither connects at startup | `MongoSettings` |
+| `config/SchedulingConfig` | Turns timers on | |
+| `config/OpenApiConfig` | What the spec says about itself, fixed for reproducible bytes | |
+
+In tests, `support/TestEnvironment` gives every `@SpringBootTest` its environment.
 
 ### Dependency rules
 
