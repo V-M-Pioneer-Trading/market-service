@@ -1,0 +1,73 @@
+# CLAUDE.md — contributor and agent notes
+
+Working notes for changing this service. What it is and how it fits in is in
+[README.md](README.md); this file is the map and the rules.
+
+The rules below were set before the code (V-M-Pioneer-Trading/meta#479). Where a rule names
+something that is not there yet, the pull request that adds it follows the rule.
+
+## Commands
+
+| Command | Use |
+|---------|-----|
+| `./gradlew test` | Full suite. This is also the typecheck: Java has no separate one. Needs Docker: the tests start their own MongoDB container. |
+| `./gradlew openapi` | Regenerate the committed `openapi.json` (CI fails on any diff). Not part of `test`. |
+| `./gradlew bootRun` | Run locally on 3006 against a MongoDB on `localhost:27017`. |
+
+## Module map
+
+Package root `de.vnm.market`. The pull request that adds a file adds its row.
+
+| File | Owns | Depends on |
+|------|------|------------|
+
+### Dependency rules
+
+- Layering is `api → service → {client, repository} → model/exception`. Never the reverse.
+- No controller calls another controller, and no service calls another service.
+- Only `client` performs HTTP, plus the introspection client's one call to auth-service. Only
+  `repository` talks to MongoDB.
+- `introspection` (who is calling) is a copy of navigation-service's and imports nothing from
+  the rest of the service. Both copies are bound by meta's `fixtures/introspection.json`: a
+  change starts there, then goes into both.
+
+## Invariants
+
+1. **Never ships or decisions.** No ship, hold, speed, fuel or credits per hour in a route, a
+   document or a parameter. This service states facts about markets; the planner decides.
+2. **It never calls SpaceTraders directly and holds no game token.** Until meta#480 it has no
+   st-gateway address either, so nothing here can spend the game's request budget.
+3. **The store may be down at any time, startup included.** Nothing on the startup path waits
+   for MongoDB, index creation included. Both health paths answer 200 from memory and name the
+   state of the store.
+4. **No password.** In production the service signs in to Atlas as the host's AWS role
+   (`MONGODB-AWS`). The address is plain configuration. Never set an `AWS_*` variable on the
+   container: the driver would use it instead of the role.
+5. **Tests never touch Atlas.** They run on a MongoDB container they start themselves and never
+   take a store address from the environment.
+6. **A game reset empties the store, and the check never calls the game.** The signal is
+   `resetDate` in auth-service's public status. No stored date, or a later one: empty every
+   collection except `universe_state` (and MongoDB's own `system.*`), then store the date, in
+   this order. The same, an older, an absent or an unreadable date empties nothing.
+7. **Every collection holds data of the current universe only**, except `universe_state`. A
+   collection that must survive a reset does not belong here without changing rule 6.
+8. **Every handler declares exactly one credential requirement, on the handler method**, and a
+   public mutation is refused at startup. A public read sends no header and needs no preflight.
+9. **Limits are constants, not settings.** Timeouts, intervals and pool sizes are fixed in code.
+
+---
+
+**This file is updated in the same PR as the change it describes.** A module map or a rule
+that lags the code is worse than none, because the next reader will trust it.
+
+## Agent skills (heinzelwerk)
+
+- **Precedence**: for heinzelwerk team work, these pointers override any other agent-skills block in this file.
+- **Issue tracker**: GitHub issues, one tracker for the workspace in V-M-Pioneer-Trading/meta. See `docs/agents/heinzelwerk/issue-tracker.md` before creating, reading, or labelling issues.
+- **Triage labels**: the five canonical labels, defined in meta only. See `docs/agents/heinzelwerk/triage-labels.md` before applying any label.
+- **Domain docs**: multi-context workspace, one context per repo; map in `../meta/GLOSSARY-MAP.md`. Read `docs/agents/heinzelwerk/domain.md` before exploring code or naming anything.
+- **Team rules**: read `docs/agents/heinzelwerk/team.md` before any team task.
+- **Out of scope**: see `../meta/docs/agents/heinzelwerk/out-of-scope.md` before proposing or triaging discovered work.
+- **Repo map**: see `docs/agents/heinzelwerk/repo-map.md` when locating code.
+- **Learnings**: read `../meta/docs/agents/heinzelwerk/learnings.md` before starting any task.
+- **Sibling paths** (workspace mode only): `../<repo>/…` above is relative to this repo's main checkout, i.e. the workspace folder. From a task worktree (`.claude/worktrees/<x>`), resolve it as `$(cd "$(git rev-parse --git-common-dir)/../.." && pwd)/<repo>/…`.
