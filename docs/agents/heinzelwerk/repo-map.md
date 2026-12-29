@@ -1,6 +1,6 @@
 # Repo map
 
-Where things live. The layout below is the one the service is built in (V-M-Pioneer-Trading/meta#479); `client` does not exist yet.
+Where things live. The layout below is the one the service is built in (V-M-Pioneer-Trading/meta#479).
 
 - `src/main/java/de/vnm/market/`: `api` (controllers), `service`, `repository` (MongoDB), `client` (HTTP), `config`, `auth` and `introspection` (who is calling)
 - `src/test/java/de/vnm/market/`: tests, same packages

@@ -23,7 +23,10 @@ Package root `de.vnm.market`. The pull request that adds a file adds its row.
 | `MarketServiceApplication` | Boot entry; Spring Boot's Mongo auto-configuration is off | |
 | `api/HealthController` | `/health` and `/api/market/health`: `{"status":"ok","store":"up"\|"down"}`, always 200, from memory | `service/StoreProbe` |
 | `service/StoreProbe` | Every 10 s, one read of `universe_state`; remembers whether it worked (`down` until the first success) | `repository` |
-| `repository/UniverseStateRepository` | The `universe_state` document: which game reset the stored data belongs to | the `market` database bean |
+| `repository/UniverseStateRepository` | The `universe_state` document: which game reset the stored data belongs to; empties every other collection | the `market` database bean |
+| `service/UniverseResetWatcher` | Compares auth-service's `resetDate` with the stored one; empties the store, then stores the date | `client`, `repository` |
+| `client/AuthStatusClient` | One tokenless read of auth-service's public status (copy of navigation-service's) | |
+| `config/UniverseResetConfig` | Derives the status URL from `AUTH_INTROSPECTION_URL`; the 60 s timer (`market.reset-watch.enabled`, off only in tests) | `client`, `service` |
 | `config/MongoSettings` | Address, sign-in and limits of the store (`MONGODB_SRV_HOST`, else `MONGODB_URI`) | |
 | `config/MongoConfig` | The `MongoClient` and `market` `MongoDatabase` beans; neither connects at startup | `MongoSettings` |
 | `config/SchedulingConfig` | Turns timers on | |
