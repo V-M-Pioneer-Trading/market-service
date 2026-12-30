@@ -11,6 +11,7 @@ import de.vnm.market.repository.UniverseStateRepository;
 import de.vnm.market.support.StubStatus;
 import de.vnm.market.support.TestEnvironment;
 import java.net.URI;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import org.bson.Document;
@@ -23,6 +24,7 @@ import org.testcontainers.containers.GenericContainer;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
+import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doCallRealMethod;
 import static org.mockito.Mockito.doThrow;
@@ -111,6 +113,34 @@ class UniverseResetWatcherTest {
 
         assertThat(count("prices")).isZero();
         assertThat(repository.resetDate()).contains(Instant.parse(LATER));
+    }
+
+    /** The request's own timeout ends with the headers; a poll that hangs would be the last one. */
+    @Test
+    void aStatusBodyThatStallsIsGivenUpOnAndTheNextPollWorks() {
+        repository.save(Instant.parse(STORED));
+        fill("prices");
+        AUTH.stall();
+
+        assertTimeoutPreemptively(Duration.ofSeconds(10), watcher::poll);
+        assertThat(count("prices")).isEqualTo(1);
+
+        AUTH.resetDate(LATER);
+        watcher.poll();
+
+        assertThat(count("prices")).isZero();
+        assertThat(repository.resetDate()).contains(Instant.parse(LATER));
+    }
+
+    @Test
+    void anOversizedStatusAnswerEmptiesNothing() {
+        repository.save(Instant.parse(STORED));
+        fill("prices");
+        AUTH.answer(200, "{\"resetDate\":\"2026-12-27\",\"padding\":\"" + "x".repeat(70_000) + "\"}");
+
+        watcher.poll();
+
+        assertThat(count("prices")).isEqualTo(1);
     }
 
     @Test
