@@ -1,5 +1,6 @@
 package de.vnm.market.support;
 
+import de.vnm.market.introspection.TestCenter;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.net.ServerSocket;
@@ -9,7 +10,7 @@ import org.testcontainers.containers.GenericContainer;
 /**
  * What every {@code @SpringBootTest} runs against. The store is a MongoDB container the tests
  * start themselves; both Mongo variables are always set here, so none is ever taken from the
- * environment. The auth-service address points at a port nothing listens on.
+ * environment. auth-service is the stub every web test uses.
  */
 public final class TestEnvironment {
 
@@ -28,8 +29,7 @@ public final class TestEnvironment {
     public static void register(DynamicPropertyRegistry registry, String mongoUri) {
         registry.add("MONGODB_SRV_HOST", () -> "");
         registry.add("MONGODB_URI", () -> mongoUri);
-        registry.add("AUTH_INTROSPECTION_URL", () -> "http://127.0.0.1:" + closedPort() + "/auth/v1/introspect");
-        registry.add("AUTH_INTROSPECTION_SECRET", () -> "test-secret");
+        TestCenter.register(registry);
     }
 
     public static synchronized GenericContainer<?> sharedMongo() {
