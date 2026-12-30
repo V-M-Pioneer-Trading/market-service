@@ -6,9 +6,25 @@ planner's (automation-service).
 
 Java 21 / Spring Boot 3 / MongoDB (Atlas in production, a container everywhere else).
 
-**Status**: this commit holds the agent docs only. The service arrives by pull request, first
-empty (V-M-Pioneer-Trading/meta#479), then with market prices (meta#480), price history
-(meta#481) and trade opportunities (meta#482).
+**Status**: the service is empty: it starts, answers health and says whether its store is
+reachable (V-M-Pioneer-Trading/meta#479). Market prices (meta#480), price history (meta#481)
+and trade opportunities (meta#482) follow.
+
+## Running it
+
+```sh
+docker run -d -p 127.0.0.1:27017:27017 mongo:8.0   # the store
+./gradlew bootRun                                  # http://localhost:3006/health
+./gradlew test                                     # starts its own MongoDB container
+./gradlew openapi                                  # regenerates openapi.json
+```
+
+| Variable | Meaning |
+|----------|---------|
+| `MONGODB_SRV_HOST` | Production only: the Atlas cluster's SRV host (host only, no scheme). TLS, and sign-in as the host's AWS role; there is no password. |
+| `MONGODB_URI` | Used when no SRV host is set. Default `mongodb://localhost:27017`. |
+
+Health is `{"status":"ok","store":"up"}` or `"store":"down"`, always 200.
 
 ## How it fits in
 

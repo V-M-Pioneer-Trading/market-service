@@ -1,6 +1,6 @@
 # Repo map
 
-Where things live. No code yet: the layout below is the one the service is built in (V-M-Pioneer-Trading/meta#479); the pull request that adds a path adds its line references.
+Where things live. The layout below is the one the service is built in (V-M-Pioneer-Trading/meta#479); `client`, `auth` and `introspection` do not exist yet.
 
 - `src/main/java/de/vnm/market/`: `api` (controllers), `service`, `repository` (MongoDB), `client` (HTTP), `config`, `auth` and `introspection` (who is calling)
 - `src/test/java/de/vnm/market/`: tests, same packages
