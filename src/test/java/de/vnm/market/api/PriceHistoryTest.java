@@ -235,8 +235,8 @@ class PriceHistoryTest {
                 .andExpect(jsonPath("$.points[999].purchasePrice").value(2099));
         mvc.perform(get(ALL + "?from=" + T0))
                 .andExpect(jsonPath("$.truncated").value(true))
-                .andExpect(jsonPath("$.markets[0].points.length()").value(2000))
-                .andExpect(jsonPath("$.markets[0].points[0].purchasePrice").value(100));
+                .andExpect(jsonPath("$.markets[0].points.length()").value(2001))
+                .andExpect(jsonPath("$.markets[0].points[0].purchasePrice").value(99));
     }
 
     @ParameterizedTest
@@ -260,6 +260,75 @@ class PriceHistoryTest {
         assertThat(database.getCollection("price_history").listIndexes())
                 .extracting(index -> index.get("key", Document.class).toJson())
                 .contains("{\"market\": 1, \"good\": 1, \"at\": 1}", "{\"system\": 1, \"good\": 1, \"at\": 1}");
+    }
+
+    @Test
+    void aChangedSellPriceAloneAddsAPointForThatGoodOnly() throws Exception {
+        markets.save(SYSTEM, twoGoods(0, 68), T0);
+        markets.save(SYSTEM, twoGoods(60, 71), T0.plusSeconds(60));
+
+        mvc.perform(get(ONE))
+                .andExpect(jsonPath("$.points[*].sellPrice").value(org.hamcrest.Matchers.contains(68, 71)));
+        mvc.perform(get(ONE.replace("FUEL", "IRON"))).andExpect(jsonPath("$.points.length()").value(1));
+    }
+
+    /** The cap is over all markets: one whose points all fell off must not end on an old price, or vanish. */
+    @Test
+    void aTruncatedSystemHistoryStartsAtItsOldestKeptPointWithEveryMarketsPriceThere() throws Exception {
+        String third = "X1-AA1-D4";
+        List<Document> points = new ArrayList<>();
+        points.add(point(OTHER, -10, 1));
+        points.add(point(OTHER, 1, 2));
+        points.add(point(third, 2, 3)); // No point before the window.
+        for (int i = 0; i < 2000; i++) {
+            points.add(point(SYMBOL, 10 + i, i));
+        }
+        database.getCollection("price_history").insertMany(points);
+
+        mvc.perform(get(ALL + "?from=" + T0 + "&to=" + T0.plusSeconds(3000)))
+                .andExpect(jsonPath("$.truncated").value(true))
+                .andExpect(jsonPath("$.from").value(T0.plusSeconds(10).toString()))
+                .andExpect(jsonPath("$.markets.length()").value(3))
+                .andExpect(jsonPath("$.markets[0].points.length()").value(2000))
+                .andExpect(jsonPath("$.markets[1].points[*].purchasePrice").value(org.hamcrest.Matchers.contains(2)))
+                .andExpect(jsonPath("$.markets[2].points[*].purchasePrice").value(org.hamcrest.Matchers.contains(3)));
+    }
+
+    /** A clock that ran ahead and was set back must not keep a market at its old price. */
+    @Test
+    void aStoredReadTimeInTheFutureIsReplacedByTheNextReadAndItsPointsGo() throws Exception {
+        save(SYMBOL, 0, 70);
+        save(SYMBOL, 86_400, 72);
+        GATEWAY.market(SYMBOL, "[{\"symbol\":\"FUEL\",\"type\":\"EXPORT\",\"tradeVolume\":180,"
+                + "\"purchasePrice\":99,\"sellPrice\":68}]");
+
+        // Unforced: a row checked in the future is not fresh.
+        mvc.perform(get("/api/market/v1/waypoints/" + SYMBOL + "/market")
+                .header("Authorization", TestCenter.OPERATOR_BEARER)).andExpect(status().isOk());
+
+        assertThat(GATEWAY.received()).hasSize(1);
+        assertThat(markets.find(SYMBOL).orElseThrow().market().tradeGoods().get(0).purchasePrice()).isEqualTo(99);
+        mvc.perform(get(ONE))
+                .andExpect(jsonPath("$.points[*].purchasePrice").value(org.hamcrest.Matchers.contains(70, 99)));
+    }
+
+    @Test
+    void aCopyReadInTheFutureIsNotTakenAndAFewSecondsAheadIs() {
+        assertThat(markets.copy(SYSTEM, market(SYMBOL, 86_400, 50))).isFalse();
+        assertThat(markets.find(SYMBOL)).isEmpty();
+        assertThat(markets.copy(SYSTEM, market(SYMBOL, 3_630, 50))).isTrue();
+    }
+
+    private static Market twoGoods(int secondsAfter, int fuelSellPrice) {
+        return new Market(SYMBOL, T0.plusSeconds(secondsAfter), List.of(), List.of(), List.of(), List.of(
+                new MarketTradeGood("FUEL", "EXPORT", 180, null, null, 72, fuelSellPrice),
+                new MarketTradeGood("IRON", "IMPORT", 10, null, null, 5, 4)));
+    }
+
+    private static Document point(String waypoint, int secondsAfter, int purchasePrice) {
+        return new Document("system", SYSTEM).append("market", waypoint).append("good", "FUEL")
+                .append("at", Date.from(T0.plusSeconds(secondsAfter)))
+                .append("purchasePrice", purchasePrice).append("sellPrice", 1);
     }
 
     private void save(String symbol, int secondsAfter, int purchasePrice) {

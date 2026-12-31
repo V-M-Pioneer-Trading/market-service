@@ -12,7 +12,7 @@ something that is not there yet, the pull request that adds it follows the rule.
 |---------|-----|
 | `./gradlew test` | Full suite. This is also the typecheck: Java has no separate one. Needs Docker: the tests start their own MongoDB container. |
 | `./gradlew openapi` | Regenerate the committed `openapi.json` (CI fails on any diff). Not part of `test`. |
-| `./gradlew bootRun` | Run locally on 3006 against a MongoDB on `localhost:27017`. |
+| `./gradlew bootRun` | Run locally on 3006 against a MongoDB replica set on `localhost:27017` (README). |
 
 ## Module map
 
@@ -21,7 +21,13 @@ Package root `de.vnm.market`. The pull request that adds a file adds its row.
 | File | Owns | Depends on |
 |------|------|------------|
 | `MarketServiceApplication` | Boot entry; Spring Boot's Mongo auto-configuration is off | |
-| `api/MarketController` | `GET /api/market/v1/waypoints/{symbol}/market`, `GET /api/market/v1/systems/{systemSymbol}/markets` and the two price history reads, `…/waypoints/{symbol}/goods/{goodSymbol}/history` and `…/systems/{systemSymbol}/goods/{goodSymbol}/history`, all `@AllowPublic` | `service/MarketService`, `service/PriceHistoryService` |
+| `api/MarketController` | `GET /api/market/v1/waypoints/{symbol}/market`, `GET /api/market/v1/systems/{systemSymbol}/markets` the two price history reads, `…/waypoints/{symbol}/goods/{goodSymbol}/history` and `…/systems/{systemSymbol}/goods/{goodSymbol}/history`, and `…/systems/{systemSymbol}/opportunities`, all `@AllowPublic` | `service/MarketService`, `service/PriceHistoryService`, `service/OpportunityService` |
+| `service/OpportunityService` | The opportunities read, stored only: limit 1 to 1000, distance added from the stored coordinates | `repository` |
+| `service/WaypointCoordinates` | One pass reads the waypoint listing of each system that has a market without coordinates; never part of a price write | `client`, `repository` |
+| `client/WaypointClient` | navigation-service's stored waypoint listing, without a credential, 5 s | |
+| `config/WaypointCoordinatesConfig` | navigation-service's address and the timer, 60 s after the last pass (`market.waypoint-coordinates.enabled`, off only in tests) | `client`, `service` |
+| `repository/OpportunityRepository` | The `opportunities` collection: which pairs there are, the recompute in the price transaction, its indexes, the snapshot read with both read times | the `market` database and client beans |
+| `repository/WaypointRepository` | The `waypoints` collection: where each waypoint is | the `market` database bean |
 | `service/PriceHistoryService` | The history reads, stored only: symbols and window checked; at most 1000 points for a market, 2000 for a system; `lastSeenAt` is the stored price's `readAt` | `repository` |
 | `service/MarketService` | Who gets the stored market and who a live read (visitor: stored or 401; session: stored if the game was asked within 60 s; `forceRefresh`: live); the system read is stored only | `client`, `repository` |
 | `service/NavigationCopy` | One pass takes navigation-service's stored markets, one request at a time; newer wins; goes once the scouts write here | `client`, `repository` |
@@ -30,10 +36,10 @@ Package root `de.vnm.market`. The pull request that adds a file adds its row.
 | `client/MarketJson` | The game's market object to `Market`; a price or volume that is not a whole number is a 502 | |
 | `service/SingleFlight` | One game call per waypoint at a time; a caller who joins it waits at most 10 s, then 504 (copy) | |
 | `service/Symbols` | Waypoint and system symbols checked before they are used (copy) | |
-| `repository/MarketRepository` | The `markets` collection, and the one save rule: an answer without prices never replaces stored prices, an older one never a later one; prices and their history points are one transaction | the `market` database and client beans, `repository/PriceHistoryRepository` |
+| `repository/MarketRepository` | The `markets` collection, and the one save rule: an answer without prices never replaces stored prices, an older one never a later one; prices, their history points and the market's opportunities are one transaction | the `market` database and client beans, `repository/PriceHistoryRepository`, `repository/OpportunityRepository` |
 | `repository/PriceHistoryRepository` | The `price_history` collection, one document per changed price of a good at a market, its two indexes (made before the first write) and its two queries | the `market` database bean |
 | `client/SpaceTradersClient` | The one game read, a waypoint's market, through st-gateway (`ST_GATEWAY_URL`) with the caller's `Authorization`; one INFO line per call (copy, market part) | |
-| `model/` | `Market`, `SystemMarkets` and the price history, as answered | |
+| `model/` | `Market`, `SystemMarkets`, the price history and the opportunities, as answered; `Position` of a waypoint | |
 | `exception/` | `ApiException` and its problem-detail answers; a store failure is a 503 | |
 | `api/HealthController` | `/health` and `/api/market/health`: `{"status":"ok","store":"up"\|"down"}`, always 200, from memory | `service/StoreProbe` |
 | `service/StoreProbe` | Every 10 s, one read of `universe_state`; remembers whether it worked (`down` until the first success) | `repository` |
@@ -91,8 +97,23 @@ In tests, `support/TestEnvironment` gives every `@SpringBootTest` its environmen
 9. **Limits are constants, not settings.** Timeouts, intervals and pool sizes are fixed in code.
 10. **The last point of a good is its stored price.** Both are written by `MarketRepository.save`,
     in one transaction and inside `unlessReset`; nothing else writes prices or points. A point is
-    added only when a price differs from the stored one. History has no retention: it goes with
-    the reset.
+    added when a price differs from the stored one, and for every good of a row without points yet
+    (stored before the history, or by an older image), which has none until its next save.
+    History has no retention: it goes with the reset.
+11. **A read time in the future freezes nothing.** More than a minute ahead of this server's clock,
+    a stored time is neither later nor fresh, and a copied one is not taken. The next save of that
+    market replaces it and deletes the market's points from the future.
+
+12. **An opportunity is two stored prices, never ships.** A good is bought where its type is
+    `EXPORT` or `EXCHANGE` and sold where it is `IMPORT` or `EXCHANGE`; two different markets, a
+    difference above zero, no other row. A priced save recomputes the pairs of that market only,
+    in its transaction, and writes only rows that differ. Read times and distance are joined on
+    reading, never copied into a row. A row names both systems; only one system is paired so far.
+13. **Waypoint coordinates outlive the copy.** `client/WaypointClient`, `service/WaypointCoordinates`
+    and `config/WaypointCoordinatesConfig` read navigation-service's stored listing
+    (`GET /api/navigation/v1/systems/{system}/waypoints`, no credential, so never a game call) and
+    are not part of the copy of meta#480: removing the copy leaves them, and `support/StubNavigation`.
+    An unknown distance is absent, never 0.
 
 ---
 

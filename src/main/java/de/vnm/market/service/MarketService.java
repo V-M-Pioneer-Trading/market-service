@@ -87,6 +87,7 @@ public class MarketService {
     }
 
     private static boolean isFresh(MarketRepository.Stored stored) {
-        return !stored.checkedAt().isBefore(Instant.now().minus(FRESH));
+        return !stored.checkedAt().isBefore(Instant.now().minus(FRESH))
+                && !MarketRepository.isFuture(stored.checkedAt());
     }
 }

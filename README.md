@@ -8,14 +8,15 @@ Java 21 / Spring Boot 3 / MongoDB (Atlas in production, a container everywhere e
 
 **Status**: it stores and reads market prices (V-M-Pioneer-Trading/meta#480); nothing uses them
 yet. It keeps their history until the game resets (meta#481). Until the scouts write here it takes over navigation-service's stored prices once a minute,
-from `http://navigation-service:8080`, without a credential, so it cannot cause a game call. Trade opportunities (meta#482) follow.
+from `http://navigation-service:8080`, without a credential, so it cannot cause a game call. It keeps the trade opportunities between the markets of a system (meta#482), and reads the waypoints' coordinates from the same navigation-service, also without a credential, for their distance.
 
 | Route (under `/api/market/v1`) | Answer |
 |---|---|
 | `GET /waypoints/{symbol}/market` | A visitor: the stored market at any age, else 401. Signed in: stored if the game was asked within 60 s, else read live; `?forceRefresh=true` always live. |
 | `GET /systems/{systemSymbol}/markets` | Every stored market of the system, for everybody; never a game call. |
 | `GET /waypoints/{symbol}/goods/{goodSymbol}/history` | The price points of a good at a market, oldest first, the newest 1000 at most; stored only, for everybody. |
-| `GET /systems/{systemSymbol}/goods/{goodSymbol}/history?from=&to=` | The same across a system's markets over a window (default: the last 24 hours), with each market's price in force at its start; 2000 points at most; stored only, for everybody. |
+| `GET /systems/{systemSymbol}/goods/{goodSymbol}/history?from=&to=` | The same across a system's markets over a window (default: the last 24 hours), with each market's price in force at its start; 2000 points at most over all markets, then it starts later (`from` says when); stored only, for everybody. |
+| `GET /systems/{systemSymbol}/opportunities?limit=` | Goods cheaper at one market than another pays, largest difference first; 100 rows by default, 1000 at most; stored only, for everybody. |
 
 ## Running it
 

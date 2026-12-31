@@ -5,9 +5,11 @@ import de.vnm.market.auth.Session;
 import de.vnm.market.introspection.web.AllowPublic;
 import de.vnm.market.model.Market;
 import de.vnm.market.model.PriceHistory;
+import de.vnm.market.model.SystemOpportunities;
 import de.vnm.market.model.SystemMarkets;
 import de.vnm.market.model.SystemPriceHistory;
 import de.vnm.market.service.MarketService;
+import de.vnm.market.service.OpportunityService;
 import de.vnm.market.service.PriceHistoryService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
@@ -31,7 +33,10 @@ public class MarketController {
     private final MarketService markets;
     private final PriceHistoryService history;
 
-    public MarketController(MarketService markets, PriceHistoryService history) {
+    private final OpportunityService opportunities;
+
+    public MarketController(MarketService markets, PriceHistoryService history, OpportunityService opportunities) {
+        this.opportunities = opportunities;
         this.markets = markets;
         this.history = history;
     }
@@ -126,7 +131,8 @@ public class MarketController {
             description = "Stored data only, for everybody: never a game call. For each market: its last point "
                     + "before `from` (the price in force at the start), then its points from `from` to `to`, "
                     + "oldest first. The window holds the newest 2000 points at most over all markets, and "
-                    + "`truncated` says whether older ones were left out. Markets are sorted by waypoint symbol; "
+                    + "`truncated` says whether older ones were left out; the answer's `from` is then the time of "
+                    + "the oldest kept one, and each market's price in force there is given. Markets are sorted by waypoint symbol; "
                     + "one with no point up to `to` is left out.")
     @ApiResponses({
             @ApiResponse(responseCode = "200", description = "The history",
@@ -151,5 +157,34 @@ public class MarketController {
             @Parameter(description = "End of the window, ISO-8601 instant; default now")
             @RequestParam(required = false) String to) {
         return history.inSystem(systemSymbol, goodSymbol, from, to);
+    }
+
+    @Operation(
+            summary = "The trade opportunities of a system",
+            description = "Stored data only, for everybody: never a game call. A good bought where it is an "
+                    + "`EXPORT` or `EXCHANGE` (at `purchasePrice`) and sold where it is an `IMPORT` or "
+                    + "`EXCHANGE` (at `sellPrice`), with `difference` above zero. Largest difference first; "
+                    + "`truncated` says whether the limit left some out. `buyReadAt` and `sellReadAt` say when "
+                    + "the two prices were read: drop rows too old for you. `distance` is absent while the "
+                    + "coordinates are unknown. Rows are recomputed when one of their two markets is read.")
+    @ApiResponses({
+            @ApiResponse(responseCode = "200", description = "The opportunities",
+                    content = @Content(mediaType = "application/json",
+                            schema = @Schema(implementation = SystemOpportunities.class))),
+            @ApiResponse(responseCode = "400", description = "Malformed system symbol or limit",
+                    content = @Content),
+            @ApiResponse(responseCode = "401", description = "auth-service says a presented token is not active",
+                    content = @Content),
+            @ApiResponse(responseCode = "503", description = "The store or auth-service is unavailable",
+                    content = @Content)
+    })
+    @AllowPublic
+    @GetMapping("/systems/{systemSymbol}/opportunities")
+    public SystemOpportunities opportunities(
+            @Parameter(description = "System symbol, e.g. X1-FQ86")
+            @PathVariable String systemSymbol,
+            @Parameter(description = "Most rows to answer, 1 to 1000")
+            @RequestParam(defaultValue = "100") int limit) {
+        return opportunities.inSystem(systemSymbol, limit);
     }
 }

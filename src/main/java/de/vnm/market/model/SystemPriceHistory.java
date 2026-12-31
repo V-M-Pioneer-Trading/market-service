@@ -7,6 +7,7 @@ import java.util.List;
 /**
  * One good across the markets of a system over a window.
  *
+ * @param from      where the window starts: the asked time, or the oldest kept point's when truncated
  * @param truncated whether older points were left out
  * @param markets   sorted by waypoint symbol; a market with no point up to {@code to} is left out
  */
