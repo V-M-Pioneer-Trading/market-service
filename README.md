@@ -7,18 +7,21 @@ planner's (automation-service).
 Java 21 / Spring Boot 3 / MongoDB (Atlas in production, a container everywhere else).
 
 **Status**: it stores and reads market prices (V-M-Pioneer-Trading/meta#480); nothing uses them
-yet. Until the scouts write here it takes over navigation-service's stored prices once a minute,
-from `http://navigation-service:8080`, without a credential, so it cannot cause a game call. Price history (meta#481) and trade opportunities (meta#482) follow.
+yet. It keeps their history until the game resets (meta#481). Until the scouts write here it takes over navigation-service's stored prices once a minute,
+from `http://navigation-service:8080`, without a credential, so it cannot cause a game call. Trade opportunities (meta#482) follow.
 
 | Route (under `/api/market/v1`) | Answer |
 |---|---|
 | `GET /waypoints/{symbol}/market` | A visitor: the stored market at any age, else 401. Signed in: stored if the game was asked within 60 s, else read live; `?forceRefresh=true` always live. |
 | `GET /systems/{systemSymbol}/markets` | Every stored market of the system, for everybody; never a game call. |
+| `GET /waypoints/{symbol}/goods/{goodSymbol}/history` | The price points of a good at a market, oldest first, the newest 1000 at most; stored only, for everybody. |
+| `GET /systems/{systemSymbol}/goods/{goodSymbol}/history?from=&to=` | The same across a system's markets over a window (default: the last 24 hours), with each market's price in force at its start; 2000 points at most; stored only, for everybody. |
 
 ## Running it
 
 ```sh
-docker run -d -p 127.0.0.1:27017:27017 mongo:8.0   # the store
+docker run -d --name market-mongo -p 127.0.0.1:27017:27017 mongo:8.0 --replSet rs0   # the store: a replica set, for transactions
+docker exec market-mongo mongosh --quiet --eval "rs.initiate({_id:'rs0',members:[{_id:0,host:'localhost:27017'}]})"
 ./gradlew bootRun                                  # http://localhost:3006/health (needs the AUTH_* variables)
 ./gradlew test                                     # starts its own MongoDB container
 ./gradlew openapi                                  # regenerates openapi.json

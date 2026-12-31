@@ -18,8 +18,9 @@ class StoreProbeTest {
     /** The driver's own message names only the credential; the server's reason is in the cause. */
     @Test
     void aFailedSignInIsWarnedOncePerStreakWithItsReasonAndWithoutThePassword(CapturedOutput output) {
-        String address = TestEnvironment.uri(TestEnvironment.sharedMongo()).substring("mongodb://".length());
-        String uri = "mongodb://probeuser:s3cretpw@" + address + "/?authSource=admin";
+        var mongo = TestEnvironment.sharedMongo();
+        String address = mongo.getHost() + ":" + mongo.getMappedPort(27017);
+        String uri = "mongodb://probeuser:s3cretpw@" + address + "/?authSource=admin&directConnection=true";
         try (MongoClient client = MongoClients.create(MongoSettings.from(null, uri))) {
             StoreProbe probe = new StoreProbe(new UniverseStateRepository(client.getDatabase("market")));
 
