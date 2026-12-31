@@ -98,7 +98,7 @@ class WaypointCoordinatesTest {
     @Test
     void anUnreadableAnswerIsNoFailure() {
         save(B2);
-        NAVIGATION.answer(LISTING, 200, null, "not json");
+        NAVIGATION.answer(LISTING, 200, "not json");
         coordinates.pass();
 
         assertThat(database.getCollection("waypoints").countDocuments()).isZero();
@@ -136,7 +136,7 @@ class WaypointCoordinatesTest {
     }
 
     private void listing(String... waypoints) {
-        NAVIGATION.answer(LISTING, 200, null, "{\"data\":[" + String.join(",", waypoints) + "]}");
+        NAVIGATION.answer(LISTING, 200, "{\"data\":[" + String.join(",", waypoints) + "]}");
     }
 
     private static String waypoint(String symbol, int x, int y) {

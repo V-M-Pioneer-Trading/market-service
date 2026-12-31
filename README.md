@@ -6,9 +6,12 @@ planner's (automation-service).
 
 Java 21 / Spring Boot 3 / MongoDB (Atlas in production, a container everywhere else).
 
-**Status**: it stores and reads market prices (V-M-Pioneer-Trading/meta#480); nothing uses them
-yet. It keeps their history until the game resets (meta#481). Until the scouts write here it takes over navigation-service's stored prices once a minute,
-from `http://navigation-service:8080`, without a credential, so it cannot cause a game call. It keeps the trade opportunities between the markets of a system (meta#482), and reads the waypoints' coordinates from the same navigation-service, also without a credential, for their distance. It reads the game's supply chain once per universe through st-gateway, without a credential (meta#522).
+**Status**: it stores and reads market prices (V-M-Pioneer-Trading/meta#480). A price gets here only
+with a signed-in read, so after a game reset the store stays empty until the markets are read again.
+It keeps their history until the game resets (meta#481) and the trade opportunities between the
+markets of a system (meta#482), and reads the waypoints' coordinates from navigation-service
+(`http://navigation-service:8080`), without a credential, so it cannot cause a game call. It reads the
+game's supply chain once per universe through st-gateway, without a credential (meta#522).
 
 | Route (under `/api/market/v1`) | Answer |
 |---|---|
