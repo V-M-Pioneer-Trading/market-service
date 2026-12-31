@@ -56,6 +56,7 @@ Package root `de.vnm.market`. The pull request that adds a file adds its row.
 | `config/OpenApiConfig` | What the spec says about itself, fixed for reproducible bytes | |
 | `config/IntrospectionConfig` | The introspection client from `AUTH_INTROSPECTION_URL` and `_SECRET` (both required, read raw), its interceptor on every handler, the startup audit | `introspection` |
 | `config/CorsConfig` | Browser access to `/api/**` from `CORS_ALLOWED_ORIGIN` | |
+| `config/OneLine` (+ `resources/logback-spring.xml`) | Replaces control characters and line separators in every log message and exception text; stack frames keep their lines. Keep both converters when the logging config changes | logback, Spring Boot logging |
 | `introspection/` | Asks auth-service what a bearer token carries, and the rules applied to the answer (copy) | |
 | `introspection/web/` | The four declarations (`@IgnoreCredentials`, `@AllowPublic`, `@RequireSession`, `@RequireScope`), their interceptor and audit (copy) | `introspection`, `auth` |
 | `auth/` | The verified `Session` and the request attributes it is handed over in (copy) | |
