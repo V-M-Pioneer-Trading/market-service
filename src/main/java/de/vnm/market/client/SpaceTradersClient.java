@@ -4,14 +4,11 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import de.vnm.market.exception.ApiException;
 import de.vnm.market.model.Market;
-import de.vnm.market.model.MarketTradeGood;
-import de.vnm.market.model.TradeGood;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
-import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -96,22 +93,8 @@ public class SpaceTradersClient {
                     "st-gateway did not answer while fetching " + context + ": " + e.getMessage());
         }
         JsonNode data = requireData(body, context);
-        List<MarketTradeGood> prices = new ArrayList<>();
-        for (JsonNode good : data.path("tradeGoods")) {
-            prices.add(new MarketTradeGood(good.path("symbol").asText(), good.path("type").asText(),
-                    good.path("tradeVolume").asInt(), good.path("supply").asText(null),
-                    good.path("activity").asText(null), good.path("purchasePrice").asInt(),
-                    good.path("sellPrice").asInt()));
-        }
         // Milliseconds, as the store keeps them.
-        return new Market(waypointSymbol, Instant.now().truncatedTo(ChronoUnit.MILLIS),
-                goods(data, "imports"), goods(data, "exports"), goods(data, "exchange"), prices);
-    }
-
-    private static List<TradeGood> goods(JsonNode data, String field) {
-        List<TradeGood> goods = new ArrayList<>();
-        data.path(field).forEach(good -> goods.add(new TradeGood(good.path("symbol").asText())));
-        return goods;
+        return MarketJson.market(waypointSymbol, data, Instant.now().truncatedTo(ChronoUnit.MILLIS));
     }
 
     /** Turns st-gateway's answer into this service's, changing as little as possible. */

@@ -65,6 +65,31 @@ public class MarketRepository {
                 new ReplaceOptions().upsert(true));
     }
 
+    /**
+     * Saves a market somebody else read at {@code market.readAt()}, if it says more than the stored
+     * one: a later read, or prices where none are stored. Never one without prices over stored
+     * prices. Callers write as for {@link #save}.
+     *
+     * @return whether it was saved
+     */
+    public boolean copy(String systemSymbol, Market market) {
+        Instant checkedAt = market.readAt();
+        Optional<Stored> stored = find(market.symbol());
+        if (stored.isPresent()) {
+            boolean priced = market.tradeGoods() != null;
+            boolean storedPriced = stored.get().market().tradeGoods() != null;
+            boolean later = market.readAt().isAfter(stored.get().market().readAt());
+            if (priced == storedPriced ? !later : storedPriced) {
+                return false;
+            }
+            if (stored.get().checkedAt().isAfter(checkedAt)) {
+                checkedAt = stored.get().checkedAt();
+            }
+        }
+        save(systemSymbol, market, checkedAt);
+        return true;
+    }
+
     private MongoCollection<Document> markets() {
         return database.getCollection(COLLECTION);
     }

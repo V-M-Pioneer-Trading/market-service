@@ -23,6 +23,10 @@ Package root `de.vnm.market`. The pull request that adds a file adds its row.
 | `MarketServiceApplication` | Boot entry; Spring Boot's Mongo auto-configuration is off | |
 | `api/MarketController` | `GET /api/market/v1/waypoints/{symbol}/market` and `GET /api/market/v1/systems/{systemSymbol}/markets`, both `@AllowPublic` | `service/MarketService` |
 | `service/MarketService` | Who gets the stored market and who a live read (visitor: stored or 401; session: stored if the game was asked within 60 s; `forceRefresh`: live); the system read is stored only | `client`, `repository` |
+| `service/NavigationCopy` | One pass takes navigation-service's stored markets, one request at a time; newer wins; goes once the scouts write here | `client`, `repository` |
+| `client/NavigationClient` | navigation-service's stored reads, without a credential, 5 s each; a row without `X-Read-At` is nothing | |
+| `config/NavigationCopyConfig` | navigation-service's address; the copy's timer, 60 s after the last pass ended (`market.navigation-copy.enabled`, off only in tests) | `client`, `service` |
+| `client/MarketJson` | The game's market object to `Market`; a price or volume that is not a whole number is a 502 | |
 | `service/SingleFlight` | One game call per waypoint at a time; a caller who joins it waits at most 10 s, then 504 (copy) | |
 | `service/Symbols` | Waypoint and system symbols checked before they are used (copy) | |
 | `repository/MarketRepository` | The `markets` collection, and the one save rule: an answer without prices never replaces stored prices | the `market` database bean |

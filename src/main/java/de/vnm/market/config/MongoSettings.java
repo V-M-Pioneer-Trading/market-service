@@ -21,7 +21,7 @@ public final class MongoSettings {
 
     private static final int SERVER_SELECTION_SECONDS = 2;
     private static final int CONNECT_SECONDS = 2;
-    private static final int READ_SECONDS = 10;
+    private static final int READ_SECONDS = 5;
     private static final int POOL_WAIT_SECONDS = 2;
     private static final int POOL_SIZE = 10;
 
@@ -39,6 +39,8 @@ public final class MongoSettings {
                     .credential(MongoCredential.createAwsCredential(null, null));
         }
         return settings
+                // A retry would double the time a hanging store holds a request thread (there are 20).
+                .retryReads(false)
                 .applyToClusterSettings(cluster -> cluster.serverSelectionTimeout(SERVER_SELECTION_SECONDS, TimeUnit.SECONDS))
                 .applyToSocketSettings(socket -> socket
                         .connectTimeout(CONNECT_SECONDS, TimeUnit.SECONDS)

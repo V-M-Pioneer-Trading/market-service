@@ -5,6 +5,7 @@ import de.vnm.market.introspection.TestCenter;
 import de.vnm.market.repository.UniverseStateRepository;
 import de.vnm.market.support.StubGateway;
 import de.vnm.market.support.TestEnvironment;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.Date;
@@ -217,6 +218,27 @@ class MarketRoutesTest {
         assertThat(database.getCollection("markets").countDocuments()).isZero();
     }
 
+    /** A price the game did not send as an int must not be stored as 0 or wrapped. */
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', value = {
+            "\"tradeVolume\":180 | \"other\":1",
+            "\"purchasePrice\":99 | \"other\":1",
+            "\"sellPrice\":68 | \"other\":1",
+            "\"tradeVolume\":180 | \"tradeVolume\":null",
+            "\"purchasePrice\":99 | \"purchasePrice\":null",
+            "\"sellPrice\":68 | \"sellPrice\":null",
+            "\"purchasePrice\":99 | \"purchasePrice\":3000000000",
+            "\"sellPrice\":68 | \"sellPrice\":72.9",
+    })
+    void aGoodWithoutAWholeNumberIs502AndNothingIsStored(String sent, String bad) throws Exception {
+        store(SYMBOL, "X1-AA1", ago(3600), true);
+        GATEWAY.market(SYMBOL, goods(99).replace(sent, bad));
+
+        mvc.perform(signedIn(PATH)).andExpect(status().isBadGateway());
+
+        mvc.perform(get(PATH)).andExpect(jsonPath("$.tradeGoods[0].purchasePrice").value(72));
+    }
+
     @ParameterizedTest
     @ValueSource(strings = {"/api/market/v1/waypoints/NODASH/market", "/api/market/v1/waypoints/X1 AA1-B2/market",
             "/api/market/v1/systems/X1 AA1/markets"})
@@ -273,7 +295,10 @@ class MarketRoutesTest {
         try {
             for (MockHttpServletRequestBuilder request : List.of(get(PATH), signedIn(PATH),
                     signedIn(PATH + "?forceRefresh=true"), get("/api/market/v1/systems/X1-AA1/markets"))) {
+                Instant started = Instant.now();
                 mvc.perform(request).andExpect(status().isServiceUnavailable());
+                // One read timeout, no retry: a hanging store does not hold a request thread longer.
+                assertThat(Duration.between(started, Instant.now())).isLessThan(Duration.ofSeconds(8));
             }
             assertThat(GATEWAY.received()).isEmpty();
         } finally {

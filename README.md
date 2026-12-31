@@ -7,7 +7,8 @@ planner's (automation-service).
 Java 21 / Spring Boot 3 / MongoDB (Atlas in production, a container everywhere else).
 
 **Status**: it stores and reads market prices (V-M-Pioneer-Trading/meta#480); nothing uses them
-yet. Price history (meta#481) and trade opportunities (meta#482) follow.
+yet. Until the scouts write here it takes over navigation-service's stored prices once a minute,
+from `http://navigation-service:8080`, without a credential, so it cannot cause a game call. Price history (meta#481) and trade opportunities (meta#482) follow.
 
 | Route (under `/api/market/v1`) | Answer |
 |---|---|
@@ -33,6 +34,9 @@ docker run -d -p 127.0.0.1:27017:27017 mongo:8.0   # the store
 | `CORS_ALLOWED_ORIGIN` | Comma-separated browser origins for `/api/**`. Default `http://localhost:3000`. |
 
 Health is `{"status":"ok","store":"up"}` or `"store":"down"`, always 200.
+
+While the store hangs, a request that needs it is answered 503 after up to about 5 s (one read,
+no retry).
 
 ## How it fits in
 
