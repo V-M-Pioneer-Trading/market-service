@@ -17,6 +17,7 @@ import java.util.ArrayList;
 import java.util.Date;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import org.bson.Document;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -29,7 +30,7 @@ import org.springframework.stereotype.Repository;
 @Repository
 public class MarketRepository {
 
-    private static final String COLLECTION = "markets";
+    static final String COLLECTION = "markets";
 
     /** @param checkedAt when the game was last asked, whether or not it sent prices */
     public record Stored(Market market, Instant checkedAt) {
@@ -42,8 +43,11 @@ public class MarketRepository {
     private final MongoClient client;
     private final MongoDatabase database;
     private final PriceHistoryRepository history;
+    private final OpportunityRepository opportunities;
 
-    public MarketRepository(MongoClient client, MongoDatabase database, PriceHistoryRepository history) {
+    public MarketRepository(MongoClient client, MongoDatabase database, PriceHistoryRepository history,
+            OpportunityRepository opportunities) {
+        this.opportunities = opportunities;
         this.client = client;
         this.database = database;
         this.history = history;
@@ -63,14 +67,21 @@ public class MarketRepository {
         return found;
     }
 
+    /** The systems with a stored market whose symbol is not among {@code waypointSymbols}. */
+    public List<String> systemsOfAllBut(Set<String> waypointSymbols) {
+        return markets().distinct("system", Filters.nin("_id", waypointSymbols), String.class)
+                .into(new ArrayList<>());
+    }
+
     /**
      * The one rule of saving: a market without prices never replaces stored prices (meta#464). The
      * row then keeps its goods and {@code readAt}, and only {@code checkedAt} moves. Prices never
      * replace later read ones either. Callers write inside
      * {@link UniverseStateRepository#unlessReset}, which also keeps two writes apart.
      *
-     * <p>Prices and their history points are written in one transaction, so the last point of a
-     * good is always its stored price. {@code history} marks a row whose prices have their points;
+     * <p>Prices, their history points and the opportunities with this market are written in one
+     * transaction, so the last point of a good is always its stored price and no row is of an
+     * older one. {@code history} marks a row whose prices have their points;
      * a row written before the history, or by an older image, gets them all with its next save.
      *
      * <p>A stored read time in the future is not "later": the next read replaces that row and
@@ -88,6 +99,7 @@ public class MarketRepository {
             return;
         }
         history.ensureIndexes();
+        opportunities.ensureIndexes();
         // No retry of the whole transaction: it would hold the reset lock and a request thread.
         try (ClientSession session = client.startSession()) {
             session.startTransaction();
@@ -106,6 +118,10 @@ public class MarketRepository {
             markets().replaceOne(session, Filters.eq(market.symbol()),
                     document(systemSymbol, market, checkedAt).append("history", true),
                     new ReplaceOptions().upsert(true));
+            List<Market> others = new ArrayList<>();
+            markets().find(session, Filters.eq("system", systemSymbol))
+                    .forEach(document -> others.add(market(document)));
+            opportunities.update(session, systemSymbol, market, others);
             session.commitTransaction();
         }
     }
