@@ -12,6 +12,9 @@ import de.vnm.market.support.TestEnvironment;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import org.bson.Document;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeEach;
@@ -110,6 +113,22 @@ class WaypointCoordinatesTest {
         coordinates.pass();
 
         assertThat(database.getCollection("waypoints").countDocuments()).isZero();
+    }
+
+    @Test
+    void aSlowNavigationServiceDelaysNoSave() {
+        save(B2);
+        AtomicBoolean saved = new AtomicBoolean();
+        NAVIGATION.onRequest(path -> {
+            // Saved on another thread while the listing is still unanswered.
+            CompletableFuture.runAsync(() -> universe.unlessReset(universe.resetDate(), () -> save(C3)))
+                    .orTimeout(3, TimeUnit.SECONDS).join();
+            saved.set(true);
+        });
+
+        coordinates.pass();
+
+        assertThat(saved).isTrue();
     }
 
     private double distance() {

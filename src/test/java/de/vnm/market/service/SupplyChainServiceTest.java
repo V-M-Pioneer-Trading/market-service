@@ -17,7 +17,10 @@ import org.springframework.http.HttpStatus;
 
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.doReturn;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -79,6 +82,51 @@ class SupplyChainServiceTest {
         service.poll(); // Still nothing stored (the mock says so): read at once, no pause left over.
 
         verify(game, times(3)).fetchSupplyChain();
+    }
+
+    @Test
+    void aStoreThatWasDownDoesNotDelayTheFirstRead() {
+        when(universe.resetDate()).thenThrow(new IllegalStateException("store down"));
+        for (int i = 0; i < 8; i++) {
+            pass(Duration.ofMinutes(10));
+        }
+        verify(game, never()).fetchSupplyChain();
+
+        doReturn(Optional.of(Instant.EPOCH)).when(universe).resetDate();
+        when(chains.resetDate()).thenReturn(Optional.empty());
+        service.poll();
+
+        verify(game).fetchSupplyChain();
+    }
+
+    @Test
+    void thePauseIsForgottenOnceThereIsNothingToRead() {
+        when(universe.resetDate()).thenReturn(Optional.of(Instant.EPOCH));
+        when(chains.resetDate()).thenReturn(Optional.empty());
+        when(game.fetchSupplyChain()).thenThrow(new ApiException(HttpStatus.BAD_GATEWAY, "x"));
+        service.poll();
+
+        when(chains.resetDate()).thenReturn(Optional.of(Instant.EPOCH)); // Stored, say by another instance.
+        service.poll();
+        when(universe.resetDate()).thenReturn(Optional.of(Instant.EPOCH.plusSeconds(1)));
+        service.poll();
+
+        verify(game, times(2)).fetchSupplyChain();
+    }
+
+    @Test
+    void storeTroubleDuringAPauseDoesNotShortenIt() {
+        when(universe.resetDate()).thenReturn(Optional.of(Instant.EPOCH));
+        when(chains.resetDate()).thenReturn(Optional.empty());
+        when(game.fetchSupplyChain()).thenThrow(new ApiException(HttpStatus.BAD_GATEWAY, "x"));
+        service.poll();
+
+        doThrow(new IllegalStateException("store down")).when(chains).resetDate();
+        pass(Duration.ofSeconds(10));
+        doReturn(Optional.empty()).when(chains).resetDate();
+        pass(Duration.ofSeconds(10));
+
+        verify(game).fetchSupplyChain();
     }
 
     private void pass(Duration time) {

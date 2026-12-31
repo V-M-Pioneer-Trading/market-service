@@ -91,8 +91,8 @@ public class MarketRepository {
      * older one. {@code history} marks a row whose prices have their points;
      * a row written before the history, or by an older image, gets them all with its next save.
      *
-     * <p>A stored read time in the future is not "later": the next read replaces that row and
-     * removes the market's points from the future.
+     * <p>A stored read time in the future is not "later": the next priced read replaces that row
+     * and removes the market's points after its own read time.
      */
     public void save(String systemSymbol, Market market, Instant checkedAt) {
         if (market.tradeGoods() == null && markets().updateOne(
@@ -115,7 +115,7 @@ public class MarketRepository {
             boolean ahead = priced && isFuture(stored.getDate("readAt").toInstant());
             if (ahead) {
                 log.warn("Stored read time of {} is in the future; replaced", market.symbol());
-                history.deleteAfter(session, market.symbol(), latestCredible());
+                history.deleteAfter(session, market.symbol(), market.readAt());
             } else if (priced && stored.getDate("readAt").after(Date.from(market.readAt()))) {
                 return; // Closing the session ends the transaction.
             }

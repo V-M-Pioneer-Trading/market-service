@@ -204,6 +204,7 @@ class OpportunityTest {
         mvc.perform(get(ROUTE + "?limit=1000")).andExpect(status().isOk());
         mvc.perform(get("/api/market/v1/systems/X1-ZZ9/opportunities"))
                 .andExpect(jsonPath("$.opportunities").isEmpty());
+        assertThat(rows()).isEqualTo(2); // None across systems: the read above would hide one.
     }
 
     @ParameterizedTest

@@ -15,7 +15,7 @@ from `http://navigation-service:8080`, without a credential, so it cannot cause 
 | `GET /waypoints/{symbol}/market` | A visitor: the stored market at any age, else 401. Signed in: stored if the game was asked within 60 s, else read live; `?forceRefresh=true` always live. |
 | `GET /systems/{systemSymbol}/markets` | Every stored market of the system, for everybody; never a game call. |
 | `GET /waypoints/{symbol}/goods/{goodSymbol}/history` | The price points of a good at a market, oldest first, the newest 1000 at most; stored only, for everybody. |
-| `GET /systems/{systemSymbol}/goods/{goodSymbol}/history?from=&to=` | The same across a system's markets over a window (default: the last 24 hours), with each market's price in force at its start; 2000 points at most over all markets, then it starts later (`from` says when); stored only, for everybody. |
+| `GET /systems/{systemSymbol}/goods/{goodSymbol}/history?from=&to=` | The same across a system's markets over a window (default: the last 24 hours), with each market's price in force at its start; 2000 points at most over all markets (plus each market's price in force at the start), then it starts later (`from` says when); stored only, for everybody. |
 | `GET /goods/{goodSymbol}/supply-chain?system=` | What the good is made from, step by step, and what it is used for; with a system, which stored markets there export and import each good. `known: false` until the chain is stored; stored only, for everybody. |
 | `GET /systems/{systemSymbol}/opportunities?limit=` | Goods cheaper at one market than another pays, largest difference first; 100 rows by default, 1000 at most; stored only, for everybody. |
 
