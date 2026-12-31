@@ -61,8 +61,7 @@ public class UniverseResetWatcher {
             }
             return;
         }
-        state.empty();
-        state.save(observed);
+        state.resetTo(observed);
         log.info("Universe reset seen (reset date {}): emptied all stored data", observed);
     }
 }

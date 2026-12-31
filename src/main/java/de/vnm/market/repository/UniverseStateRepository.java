@@ -11,6 +11,10 @@ import org.springframework.stereotype.Repository;
 /**
  * The one document of {@code universe_state}: which game reset the stored data belongs to; and the
  * emptying of everything else. It is the only collection a reset does not empty.
+ *
+ * <p>The reset lock: {@link #resetTo} and {@link #unlessReset} exclude each other, so data read from
+ * the game before a reset can never be written after it. Everything that stores game data writes
+ * through {@code unlessReset}. One instance of the service runs, so a lock in it is enough.
  */
 @Repository
 public class UniverseStateRepository {
@@ -18,6 +22,7 @@ public class UniverseStateRepository {
     static final String COLLECTION = "universe_state";
     private static final String ID = "universe";
     private static final String RESET_DATE = "resetDate";
+    private static final String EMPTIED_AT = "emptiedAt";
 
     private final MongoDatabase database;
 
@@ -31,9 +36,28 @@ public class UniverseStateRepository {
         return Optional.ofNullable(state).map(document -> Instant.parse(document.getString(RESET_DATE)));
     }
 
+    /** Empties the stored data, then records the reset it now belongs to. */
+    public synchronized void resetTo(Instant resetDate) {
+        empty();
+        save(resetDate);
+    }
+
+    /**
+     * Runs {@code write} only if the stored reset date still is {@code dateBefore}, which the caller
+     * read before it asked for the data. No reset can happen while {@code write} runs; never call
+     * the game inside it.
+     */
+    public synchronized void unlessReset(Optional<Instant> dateBefore, Runnable write) {
+        if (resetDate().equals(dateBefore)) {
+            write.run();
+        }
+    }
+
+    /** Also records when: {@code emptiedAt}, so a copy from elsewhere can skip rows read before. */
     public void save(Instant resetDate) {
         database.getCollection(COLLECTION).replaceOne(Filters.eq(ID),
-                new Document("_id", ID).append(RESET_DATE, resetDate.toString()),
+                new Document("_id", ID).append(RESET_DATE, resetDate.toString())
+                        .append(EMPTIED_AT, Instant.now().toString()),
                 new ReplaceOptions().upsert(true));
     }
 

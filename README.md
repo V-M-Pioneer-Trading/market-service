@@ -6,9 +6,13 @@ planner's (automation-service).
 
 Java 21 / Spring Boot 3 / MongoDB (Atlas in production, a container everywhere else).
 
-**Status**: the service is empty: it starts, answers health and says whether its store is
-reachable (V-M-Pioneer-Trading/meta#479). Market prices (meta#480), price history (meta#481)
-and trade opportunities (meta#482) follow.
+**Status**: it stores and reads market prices (V-M-Pioneer-Trading/meta#480); nothing uses them
+yet. Price history (meta#481) and trade opportunities (meta#482) follow.
+
+| Route (under `/api/market/v1`) | Answer |
+|---|---|
+| `GET /waypoints/{symbol}/market` | A visitor: the stored market at any age, else 401. Signed in: stored if the game was asked within 60 s, else read live; `?forceRefresh=true` always live. |
+| `GET /systems/{systemSymbol}/markets` | Every stored market of the system, for everybody; never a game call. |
 
 ## Running it
 
@@ -23,6 +27,7 @@ docker run -d -p 127.0.0.1:27017:27017 mongo:8.0   # the store
 |----------|---------|
 | `MONGODB_SRV_HOST` | Production only: the Atlas cluster's SRV host (host only, no scheme). TLS, and sign-in as the host's AWS role; there is no password. |
 | `MONGODB_URI` | Used when no SRV host is set. Default `mongodb://localhost:27017`. |
+| `ST_GATEWAY_URL` | st-gateway's base URL. Default `http://st-gateway:3002`, its name in production and compose; set it when running outside compose. |
 | `AUTH_INTROSPECTION_URL` | Required. The full URL of auth-service's `/auth/v1/introspect`; the reset check reads the sibling `/auth/v1/status`. |
 | `AUTH_INTROSPECTION_SECRET` | Required. The introspection caller secret. |
 | `CORS_ALLOWED_ORIGIN` | Comma-separated browser origins for `/api/**`. Default `http://localhost:3000`. |
