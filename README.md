@@ -34,6 +34,9 @@ docker run -d -p 127.0.0.1:27017:27017 mongo:8.0   # the store
 
 Health is `{"status":"ok","store":"up"}` or `"store":"down"`, always 200.
 
+While the store hangs, a request that needs it is answered 503 after up to about 5 s (one read,
+no retry).
+
 ## How it fits in
 
 - Port 3006 on the services' shared bridge; no port is published on the host.

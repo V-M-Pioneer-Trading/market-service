@@ -5,6 +5,7 @@ import de.vnm.market.introspection.TestCenter;
 import de.vnm.market.repository.UniverseStateRepository;
 import de.vnm.market.support.StubGateway;
 import de.vnm.market.support.TestEnvironment;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.Date;
@@ -294,7 +295,10 @@ class MarketRoutesTest {
         try {
             for (MockHttpServletRequestBuilder request : List.of(get(PATH), signedIn(PATH),
                     signedIn(PATH + "?forceRefresh=true"), get("/api/market/v1/systems/X1-AA1/markets"))) {
+                Instant started = Instant.now();
                 mvc.perform(request).andExpect(status().isServiceUnavailable());
+                // One read timeout, no retry: a hanging store does not hold a request thread longer.
+                assertThat(Duration.between(started, Instant.now())).isLessThan(Duration.ofSeconds(8));
             }
             assertThat(GATEWAY.received()).isEmpty();
         } finally {
