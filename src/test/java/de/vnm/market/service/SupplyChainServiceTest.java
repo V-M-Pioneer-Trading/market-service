@@ -129,6 +129,21 @@ class SupplyChainServiceTest {
         verify(game).fetchSupplyChain();
     }
 
+    /** The game call is already spent: a store that keeps refusing must not cost one per tick. */
+    @Test
+    void aRefusedSaveStartsThePauseToo() {
+        when(universe.resetDate()).thenReturn(Optional.of(Instant.EPOCH));
+        when(chains.resetDate()).thenReturn(Optional.empty());
+        when(game.fetchSupplyChain()).thenReturn(Map.of("IRON", List.of("IRON_ORE")));
+        doThrow(new IllegalStateException("refused")).when(universe).unlessReset(any(), any());
+
+        service.poll();
+        pass(Duration.ofSeconds(59));
+        verify(game).fetchSupplyChain();
+        pass(Duration.ofSeconds(1));
+        verify(game, times(2)).fetchSupplyChain();
+    }
+
     private void pass(Duration time) {
         now = now.plus(time);
         service.poll();

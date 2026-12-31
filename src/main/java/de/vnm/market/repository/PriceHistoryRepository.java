@@ -80,10 +80,16 @@ public class PriceHistoryRepository {
         }
     }
 
-    /** Removes a market's points after {@code readAt}, so that a clock that ran ahead leaves none. */
-    void deleteAfter(ClientSession session, String waypointSymbol, Instant readAt) {
-        history().deleteMany(session,
-                Filters.and(Filters.eq("market", waypointSymbol), Filters.gt("at", Date.from(readAt))));
+    /**
+     * Removes a market's points after {@code latest}, and those already at {@code readAt} of the
+     * {@code goods} about to get a point there.
+     */
+    void deleteAfter(ClientSession session, String waypointSymbol, Instant latest, Instant readAt,
+            List<MarketTradeGood> goods) {
+        history().deleteMany(session, Filters.and(Filters.eq("market", waypointSymbol), Filters.or(
+                Filters.gt("at", Date.from(latest)),
+                Filters.and(Filters.eq("at", Date.from(readAt)),
+                        Filters.in("good", goods.stream().map(MarketTradeGood::symbol).toList())))));
     }
 
     /** The newest {@code limit} points of one good at one market. */

@@ -335,6 +335,29 @@ class PriceHistoryTest {
     }
 
     @Test
+    void anOlderCopiedRowOverAFutureReadTimeKeepsTheRealPointsAfterIt() {
+        save(SYMBOL, 86_400, 72);
+        database.getCollection("price_history").insertOne(point(SYMBOL, 100, 65));
+
+        assertThat(markets.copy(SYSTEM, market(SYMBOL, 0, 80))).isTrue();
+
+        assertThat(database.getCollection("price_history").find().sort(new Document("at", 1))
+                .map(point -> point.getInteger("purchasePrice")).into(new ArrayList<>())).containsExactly(80, 65);
+    }
+
+    @Test
+    void aPointAlreadyAtTheNewReadTimeIsReplacedNotDoubled() {
+        save(SYMBOL, 86_400, 72);
+        database.getCollection("price_history").insertOne(point(SYMBOL, 100, 65));
+        Market read = market(SYMBOL, 100, 80);
+
+        markets.save(SYSTEM, read, read.readAt());
+
+        assertThat(database.getCollection("price_history").find()
+                .map(point -> point.getInteger("purchasePrice")).into(new ArrayList<>())).containsExactly(80);
+    }
+
+    @Test
     void aCopyReadInTheFutureIsNotTakenAndAFewSecondsAheadIs() {
         assertThat(markets.copy(SYSTEM, market(SYMBOL, 86_400, 50))).isFalse();
         assertThat(markets.find(SYMBOL)).isEmpty();

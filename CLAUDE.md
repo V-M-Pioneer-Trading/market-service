@@ -107,7 +107,8 @@ In tests, `support/TestEnvironment` gives every `@SpringBootTest` its environmen
     History has no retention: it goes with the reset.
 11. **A read time in the future freezes nothing.** More than a minute ahead of this server's clock,
     a stored time is neither later nor fresh, and a copied one is not taken. The next priced save of
-    that market replaces it and deletes the market's points after the new read time.
+    that market replaces it and deletes the market's points after the new read time if it is a live
+    read, and only those from the future if it is a copy, which may be old.
 
 12. **An opportunity is two stored prices, never ships.** A good is bought where its type is
     `EXPORT` or `EXCHANGE` and sold where it is `IMPORT` or `EXCHANGE`; two different markets, a

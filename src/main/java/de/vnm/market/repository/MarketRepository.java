@@ -95,6 +95,11 @@ public class MarketRepository {
      * and removes the market's points after its own read time.
      */
     public void save(String systemSymbol, Market market, Instant checkedAt) {
+        save(systemSymbol, market, checkedAt, market.readAt());
+    }
+
+    /** @param cut over a row read in the future, the market's points after this go */
+    private void save(String systemSymbol, Market market, Instant checkedAt, Instant cut) {
         if (market.tradeGoods() == null && markets().updateOne(
                 Filters.and(Filters.eq(market.symbol()), Filters.exists("goods")),
                 Updates.set("checkedAt", Date.from(checkedAt))).getMatchedCount() > 0) {
@@ -115,7 +120,7 @@ public class MarketRepository {
             boolean ahead = priced && isFuture(stored.getDate("readAt").toInstant());
             if (ahead) {
                 log.warn("Stored read time of {} is in the future; replaced", market.symbol());
-                history.deleteAfter(session, market.symbol(), market.readAt());
+                history.deleteAfter(session, market.symbol(), cut, market.readAt(), market.tradeGoods());
             } else if (priced && stored.getDate("readAt").after(Date.from(market.readAt()))) {
                 return; // Closing the session ends the transaction.
             }
@@ -138,6 +143,9 @@ public class MarketRepository {
      * one: a later read, or prices where none are stored. Never one without prices over stored
      * prices, and never one read in the future. Callers write as for {@link #save}.
      *
+     * <p>A copied row may be old, so over a row read in the future it removes only the points from
+     * the future: real points after its read time stay.
+     *
      * @return whether it was saved
      */
     public boolean copy(String systemSymbol, Market market) {
@@ -159,7 +167,7 @@ public class MarketRepository {
                 checkedAt = stored.get().checkedAt();
             }
         }
-        save(systemSymbol, market, checkedAt);
+        save(systemSymbol, market, checkedAt, latestCredible());
         return true;
     }
 
