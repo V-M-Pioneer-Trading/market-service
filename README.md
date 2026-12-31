@@ -7,7 +7,8 @@ planner's (automation-service).
 Java 21 / Spring Boot 3 / MongoDB (Atlas in production, a container everywhere else).
 
 **Status**: it stores and reads market prices (V-M-Pioneer-Trading/meta#480); nothing uses them
-yet. Price history (meta#481) and trade opportunities (meta#482) follow.
+yet. Until the scouts write here it takes over navigation-service's stored prices once a minute,
+from `http://navigation-service:8080`, without a credential, so it cannot cause a game call. Price history (meta#481) and trade opportunities (meta#482) follow.
 
 | Route (under `/api/market/v1`) | Answer |
 |---|---|
