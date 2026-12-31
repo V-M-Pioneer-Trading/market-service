@@ -29,7 +29,11 @@ public class MarketService {
     private final MarketRepository markets;
     private final UniverseStateRepository universe;
     private final SpaceTradersClient gateway;
-    private final SingleFlight<Market> flight = new SingleFlight<>();
+    private final SingleFlight<Read> flight = new SingleFlight<>();
+
+    /** @param live whether the game was asked, not only the store */
+    private record Read(Market market, boolean live) {
+    }
 
     public MarketService(MarketRepository markets, UniverseStateRepository universe, SpaceTradersClient gateway) {
         this.markets = markets;
@@ -54,22 +58,27 @@ public class MarketService {
             throw new ApiException(HttpStatus.UNAUTHORIZED,
                     "No cached data for market " + waypointSymbol + "; sign in to fetch it live");
         }
-        // Concurrent misses for one symbol share one game call and one write.
-        return flight.run(waypointSymbol, () -> {
-            if (!forceRefresh) {
-                // A flight that finished just before this one was elected has stored the row.
-                Optional<MarketRepository.Stored> stored = markets.find(waypointSymbol);
-                if (stored.isPresent() && isFresh(stored.get())) {
-                    return stored.get().market();
+        // Concurrent misses for one symbol share one game call and one write. A forced read may
+        // have joined a flight that ended at the store: it asks again.
+        Read read;
+        do {
+            read = flight.run(waypointSymbol, () -> {
+                if (!forceRefresh) {
+                    // A flight that finished just before this one was elected has stored the row.
+                    Optional<MarketRepository.Stored> stored = markets.find(waypointSymbol);
+                    if (stored.isPresent() && isFresh(stored.get())) {
+                        return new Read(stored.get().market(), false);
+                    }
                 }
-            }
-            // Read before the call: with the store down no call is spent, and a reset during the
-            // call keeps the old universe's answer out of the store.
-            Optional<Instant> resetDate = universe.resetDate();
-            Market read = gateway.fetchMarket(system, waypointSymbol, callerAuthorization);
-            universe.unlessReset(resetDate, () -> markets.save(system, read, read.readAt()));
-            return read;
-        });
+                // Read before the call: with the store down no call is spent, and a reset during
+                // the call keeps the old universe's answer out of the store.
+                Optional<Instant> resetDate = universe.resetDate();
+                Market market = gateway.fetchMarket(system, waypointSymbol, callerAuthorization);
+                universe.unlessReset(resetDate, () -> markets.save(system, market, market.readAt()));
+                return new Read(market, true);
+            });
+        } while (forceRefresh && !read.live());
+        return read.market();
     }
 
     /** Stored only, for everybody. */
