@@ -41,4 +41,14 @@ class UniverseStateRepositoryTest {
 
         assertThat(repository.resetDate()).contains(Instant.parse("2026-12-20T00:00:00Z"));
     }
+
+    @Test
+    void aResetRecordsWhenTheStoreWasEmptied() {
+        Instant before = Instant.now();
+
+        repository.resetTo(Instant.parse("2026-12-27T00:00:00Z"));
+
+        assertThat(Instant.parse(DATABASE.getCollection("universe_state").find().first().getString("emptiedAt")))
+                .isBetween(before, Instant.now());
+    }
 }

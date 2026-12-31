@@ -21,9 +21,17 @@ Package root `de.vnm.market`. The pull request that adds a file adds its row.
 | File | Owns | Depends on |
 |------|------|------------|
 | `MarketServiceApplication` | Boot entry; Spring Boot's Mongo auto-configuration is off | |
+| `api/MarketController` | `GET /api/market/v1/waypoints/{symbol}/market` and `GET /api/market/v1/systems/{systemSymbol}/markets`, both `@AllowPublic` | `service/MarketService` |
+| `service/MarketService` | Who gets the stored market and who a live read (visitor: stored or 401; session: stored if the game was asked within 60 s; `forceRefresh`: live); the system read is stored only | `client`, `repository` |
+| `service/SingleFlight` | One game call per waypoint at a time; a caller who joins it waits at most 10 s, then 504 (copy) | |
+| `service/Symbols` | Waypoint and system symbols checked before they are used (copy) | |
+| `repository/MarketRepository` | The `markets` collection, and the one save rule: an answer without prices never replaces stored prices | the `market` database bean |
+| `client/SpaceTradersClient` | The one game read, a waypoint's market, through st-gateway (`ST_GATEWAY_URL`) with the caller's `Authorization`; one INFO line per call (copy, market part) | |
+| `model/` | `Market` and `SystemMarkets`, as answered | |
+| `exception/` | `ApiException` and its problem-detail answers; a store failure is a 503 | |
 | `api/HealthController` | `/health` and `/api/market/health`: `{"status":"ok","store":"up"\|"down"}`, always 200, from memory | `service/StoreProbe` |
 | `service/StoreProbe` | Every 10 s, one read of `universe_state`; remembers whether it worked (`down` until the first success) | `repository` |
-| `repository/UniverseStateRepository` | The `universe_state` document: which game reset the stored data belongs to; empties every other collection | the `market` database bean |
+| `repository/UniverseStateRepository` | The `universe_state` document: which game reset the stored data belongs to and when it was emptied; empties every other collection; the reset lock (`resetTo`, `unlessReset`) | the `market` database bean |
 | `service/UniverseResetWatcher` | Compares auth-service's `resetDate` with the stored one; empties the store, then stores the date | `client`, `repository` |
 | `client/AuthStatusClient` | One tokenless read of auth-service's public status (navigation-service's, with the time limit also on the body) | |
 | `config/UniverseResetConfig` | Derives the status URL from `AUTH_INTROSPECTION_URL`; the 60 s timer (`market.reset-watch.enabled`, off only in tests) | `client`, `service` |
@@ -53,8 +61,9 @@ In tests, `support/TestEnvironment` gives every `@SpringBootTest` its environmen
 
 1. **Never ships or decisions.** No ship, hold, speed, fuel or credits per hour in a route, a
    document or a parameter. This service states facts about markets; the planner decides.
-2. **It never calls SpaceTraders directly and holds no game token.** Until meta#480 it has no
-   st-gateway address either, so nothing here can spend the game's request budget.
+2. **It never calls SpaceTraders directly and holds no game token.** A live read goes through
+   st-gateway with the caller's own `Authorization`, byte for byte, and only for a verified
+   caller: a visitor never causes a game call.
 3. **The store may be down at any time, startup included.** Nothing on the startup path waits
    for MongoDB, index creation included. Both health paths answer 200 from memory and name the
    state of the store.
@@ -66,7 +75,9 @@ In tests, `support/TestEnvironment` gives every `@SpringBootTest` its environmen
 6. **A game reset empties the store, and the check never calls the game.** The signal is
    `resetDate` in auth-service's public status. No stored date, or a later one: empty every
    collection except `universe_state` (and MongoDB's own `system.*`), then store the date, in
-   this order. The same, an older, an absent or an unreadable date empties nothing.
+   this order. The same, an older, an absent or an unreadable date empties nothing. Game data is
+   written only inside `unlessReset`, with the reset date read before the game call, and the game
+   is never called inside it.
 7. **Every collection holds data of the current universe only**, except `universe_state`. A
    collection that must survive a reset does not belong here without changing rule 6.
 8. **Every handler declares exactly one credential requirement, on the handler method**, and a
