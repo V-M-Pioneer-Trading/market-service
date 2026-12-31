@@ -80,6 +80,12 @@ public class PriceHistoryRepository {
         }
     }
 
+    /** Removes a market's points after {@code latest}: they were written by a clock that ran ahead. */
+    void deleteAfter(ClientSession session, String waypointSymbol, Instant latest) {
+        history().deleteMany(session,
+                Filters.and(Filters.eq("market", waypointSymbol), Filters.gt("at", Date.from(latest))));
+    }
+
     /** The newest {@code limit} points of one good at one market. */
     public Points atMarket(String waypointSymbol, String goodSymbol, int limit) {
         Newest newest = newest(Filters.and(Filters.eq("market", waypointSymbol), Filters.eq("good", goodSymbol)),
@@ -92,42 +98,54 @@ public class PriceHistoryRepository {
     public record At(String waypointSymbol, PricePoint point) {
     }
 
-    /** @param points oldest first */
-    public record Window(List<At> points, boolean truncated) {
+    /** @param points oldest first; @param from where the window starts: later than asked when truncated */
+    public record Window(List<At> points, boolean truncated, Instant from) {
     }
 
     /**
      * The newest {@code limit} points of one good in a system from {@code from} to {@code to}, and
      * before them each market's last point before {@code from}: the price in force at the start,
      * which a window over changes alone would leave out.
+     *
+     * <p>The limit is over all markets. When it cuts, the window starts at its oldest kept point,
+     * so no market ends on a price that changed since, or drops out.
      */
     public Window inSystem(String systemSymbol, String goodSymbol, Instant from, Instant to, int limit) {
         Bson good = Filters.and(Filters.eq("system", systemSymbol), Filters.eq("good", goodSymbol));
+        Newest within = newest(
+                Filters.and(good, Filters.gte("at", Date.from(from)), Filters.lte("at", Date.from(to))), limit);
+        List<Document> kept = within.documents();
+        Instant start = from;
+        if (within.truncated()) {
+            // Points of the same instant as the newest one left out go with it.
+            Date dropped = within.dropped().getDate("at");
+            kept = kept.stream().filter(document -> document.getDate("at").after(dropped)).toList();
+            start = kept.isEmpty() ? to : kept.get(0).getDate("at").toInstant();
+        }
         List<At> found = new ArrayList<>();
         history().aggregate(List.of(
-                Aggregates.match(Filters.and(good, Filters.lt("at", Date.from(from)))),
+                Aggregates.match(Filters.and(good, Filters.lt("at", Date.from(start)))),
                 Aggregates.sort(Sorts.descending("at")),
                 Aggregates.group("$market", Accumulators.first("last", "$$ROOT"))))
                 .forEach(group -> found.add(at(group.get("last", Document.class))));
-        Newest within = newest(
-                Filters.and(good, Filters.gte("at", Date.from(from)), Filters.lte("at", Date.from(to))), limit);
-        within.documents().forEach(document -> found.add(at(document)));
-        return new Window(found, within.truncated());
+        kept.forEach(document -> found.add(at(document)));
+        return new Window(found, within.truncated(), start);
     }
 
-    private record Newest(List<Document> documents, boolean truncated) {
+    /** @param dropped the newest match left out, or null */
+    private record Newest(List<Document> documents, Document dropped) {
+        boolean truncated() {
+            return dropped != null;
+        }
     }
 
     /** The newest {@code limit} matches, oldest first. */
     private Newest newest(Bson filter, int limit) {
         List<Document> documents = history().find(filter).sort(Sorts.descending("at")).limit(limit + 1)
                 .into(new ArrayList<>());
-        boolean truncated = documents.size() > limit;
-        if (truncated) {
-            documents.remove(limit);
-        }
+        Document dropped = documents.size() > limit ? documents.remove(limit) : null;
         Collections.reverse(documents);
-        return new Newest(documents, truncated);
+        return new Newest(documents, dropped);
     }
 
     private MongoCollection<Document> history() {

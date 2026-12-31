@@ -12,7 +12,7 @@ something that is not there yet, the pull request that adds it follows the rule.
 |---------|-----|
 | `./gradlew test` | Full suite. This is also the typecheck: Java has no separate one. Needs Docker: the tests start their own MongoDB container. |
 | `./gradlew openapi` | Regenerate the committed `openapi.json` (CI fails on any diff). Not part of `test`. |
-| `./gradlew bootRun` | Run locally on 3006 against a MongoDB on `localhost:27017`. |
+| `./gradlew bootRun` | Run locally on 3006 against a MongoDB replica set on `localhost:27017` (README). |
 
 ## Module map
 
@@ -91,8 +91,12 @@ In tests, `support/TestEnvironment` gives every `@SpringBootTest` its environmen
 9. **Limits are constants, not settings.** Timeouts, intervals and pool sizes are fixed in code.
 10. **The last point of a good is its stored price.** Both are written by `MarketRepository.save`,
     in one transaction and inside `unlessReset`; nothing else writes prices or points. A point is
-    added only when a price differs from the stored one. History has no retention: it goes with
-    the reset.
+    added when a price differs from the stored one, and for every good of a row without points yet
+    (stored before the history, or by an older image), which has none until its next save.
+    History has no retention: it goes with the reset.
+11. **A read time in the future freezes nothing.** More than a minute ahead of this server's clock,
+    a stored time is neither later nor fresh, and a copied one is not taken. The next save of that
+    market replaces it and deletes the market's points from the future.
 
 ---
 

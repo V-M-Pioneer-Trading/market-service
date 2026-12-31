@@ -11,12 +11,15 @@ import com.mongodb.client.model.Updates;
 import de.vnm.market.model.Market;
 import de.vnm.market.model.MarketTradeGood;
 import de.vnm.market.model.TradeGood;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Date;
 import java.util.List;
 import java.util.Optional;
 import org.bson.Document;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Repository;
 
 /**
@@ -31,6 +34,10 @@ public class MarketRepository {
     /** @param checkedAt when the game was last asked, whether or not it sent prices */
     public record Stored(Market market, Instant checkedAt) {
     }
+
+    /** How far a read time may be ahead of this server's clock. A later one is a wrong clock's. */
+    private static final Duration CLOCK_TOLERANCE = Duration.ofMinutes(1);
+    private static final Logger log = LoggerFactory.getLogger(MarketRepository.class);
 
     private final MongoClient client;
     private final MongoDatabase database;
@@ -65,6 +72,9 @@ public class MarketRepository {
      * <p>Prices and their history points are written in one transaction, so the last point of a
      * good is always its stored price. {@code history} marks a row whose prices have their points;
      * a row written before the history, or by an older image, gets them all with its next save.
+     *
+     * <p>A stored read time in the future is not "later": the next read replaces that row and
+     * removes the market's points from the future.
      */
     public void save(String systemSymbol, Market market, Instant checkedAt) {
         if (market.tradeGoods() == null && markets().updateOne(
@@ -83,11 +93,16 @@ public class MarketRepository {
             session.startTransaction();
             Document stored = markets().find(session, Filters.eq(market.symbol())).first();
             boolean priced = stored != null && stored.containsKey("goods");
-            if (priced && stored.getDate("readAt").after(Date.from(market.readAt()))) {
+            boolean ahead = priced && isFuture(stored.getDate("readAt").toInstant());
+            if (ahead) {
+                log.warn("Stored read time of {} is in the future; replaced", market.symbol());
+                history.deleteAfter(session, market.symbol(), latestCredible());
+            } else if (priced && stored.getDate("readAt").after(Date.from(market.readAt()))) {
                 return; // Closing the session ends the transaction.
             }
             history.record(session, systemSymbol, market.symbol(), market.readAt(), market.tradeGoods(),
-                    priced && stored.getBoolean("history", false) ? market(stored).tradeGoods() : List.of());
+                    priced && !ahead && stored.getBoolean("history", false)
+                            ? market(stored).tradeGoods() : List.of());
             markets().replaceOne(session, Filters.eq(market.symbol()),
                     document(systemSymbol, market, checkedAt).append("history", true),
                     new ReplaceOptions().upsert(true));
@@ -98,26 +113,40 @@ public class MarketRepository {
     /**
      * Saves a market somebody else read at {@code market.readAt()}, if it says more than the stored
      * one: a later read, or prices where none are stored. Never one without prices over stored
-     * prices. Callers write as for {@link #save}.
+     * prices, and never one read in the future. Callers write as for {@link #save}.
      *
      * @return whether it was saved
      */
     public boolean copy(String systemSymbol, Market market) {
+        if (isFuture(market.readAt())) {
+            log.warn("Read time of {} to copy is in the future; skipped", market.symbol());
+            return false;
+        }
         Instant checkedAt = market.readAt();
         Optional<Stored> stored = find(market.symbol());
         if (stored.isPresent()) {
             boolean priced = market.tradeGoods() != null;
             boolean storedPriced = stored.get().market().tradeGoods() != null;
-            boolean later = market.readAt().isAfter(stored.get().market().readAt());
+            Instant storedReadAt = stored.get().market().readAt();
+            boolean later = isFuture(storedReadAt) || market.readAt().isAfter(storedReadAt);
             if (priced == storedPriced ? !later : storedPriced) {
                 return false;
             }
-            if (stored.get().checkedAt().isAfter(checkedAt)) {
+            if (stored.get().checkedAt().isAfter(checkedAt) && !isFuture(stored.get().checkedAt())) {
                 checkedAt = stored.get().checkedAt();
             }
         }
         save(systemSymbol, market, checkedAt);
         return true;
+    }
+
+    /** Whether a time is further ahead of this server's clock than {@link #CLOCK_TOLERANCE}. */
+    public static boolean isFuture(Instant time) {
+        return time.isAfter(latestCredible());
+    }
+
+    private static Instant latestCredible() {
+        return Instant.now().plus(CLOCK_TOLERANCE);
     }
 
     private MongoCollection<Document> markets() {

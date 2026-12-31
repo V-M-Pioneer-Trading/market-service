@@ -126,7 +126,8 @@ public class MarketController {
             description = "Stored data only, for everybody: never a game call. For each market: its last point "
                     + "before `from` (the price in force at the start), then its points from `from` to `to`, "
                     + "oldest first. The window holds the newest 2000 points at most over all markets, and "
-                    + "`truncated` says whether older ones were left out. Markets are sorted by waypoint symbol; "
+                    + "`truncated` says whether older ones were left out; the answer's `from` is then the time of "
+                    + "the oldest kept one, and each market's price in force there is given. Markets are sorted by waypoint symbol; "
                     + "one with no point up to `to` is left out.")
     @ApiResponses({
             @ApiResponse(responseCode = "200", description = "The history",

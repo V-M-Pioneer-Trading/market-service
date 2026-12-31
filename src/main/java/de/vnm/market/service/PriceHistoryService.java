@@ -63,7 +63,7 @@ public class PriceHistoryService {
         Map<String, List<PricePoint>> byMarket = window.points().stream().collect(Collectors.groupingBy(
                 PriceHistoryRepository.At::waypointSymbol, TreeMap::new,
                 Collectors.mapping(PriceHistoryRepository.At::point, Collectors.toList())));
-        return new SystemPriceHistory(systemSymbol, goodSymbol, start, end, window.truncated(),
+        return new SystemPriceHistory(systemSymbol, goodSymbol, window.from(), end, window.truncated(),
                 byMarket.entrySet().stream()
                         .map(entry -> new PriceSeries(entry.getKey(),
                                 lastSeen(stored.get(entry.getKey()), goodSymbol), entry.getValue()))
