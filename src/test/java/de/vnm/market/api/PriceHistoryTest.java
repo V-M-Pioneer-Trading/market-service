@@ -312,6 +312,51 @@ class PriceHistoryTest {
                 .andExpect(jsonPath("$.points[*].purchasePrice").value(org.hamcrest.Matchers.contains(70, 99)));
     }
 
+    /** A point the wrong clock wrote less than the tolerance ahead must not sort after the new price. */
+    @Test
+    void afterAClockThatRanAheadTheLastPointIsTheStoredPrice() {
+        save(SYMBOL, 86_400, 72);
+        database.getCollection("price_history").insertOne(point(SYMBOL, 0, 60)
+                .append("at", Date.from(Instant.now().plusSeconds(30))));
+        Instant now = Instant.now().truncatedTo(ChronoUnit.MILLIS);
+        markets.save(SYSTEM, new Market(SYMBOL, now, List.of(), List.of(), List.of(),
+                market(SYMBOL, 0, 80).tradeGoods()), now);
+
+        assertThat(database.getCollection("price_history").find().sort(new Document("at", -1)).first()
+                .getInteger("purchasePrice")).isEqualTo(80);
+    }
+
+    @Test
+    void aCopyReplacesAStoredReadTimeInTheFuture() {
+        save(SYMBOL, 86_400, 72);
+
+        assertThat(markets.copy(SYSTEM, market(SYMBOL, 0, 80))).isTrue();
+        assertThat(markets.find(SYMBOL).orElseThrow().market().tradeGoods().get(0).purchasePrice()).isEqualTo(80);
+    }
+
+    @Test
+    void anOlderCopiedRowOverAFutureReadTimeKeepsTheRealPointsAfterIt() {
+        save(SYMBOL, 86_400, 72);
+        database.getCollection("price_history").insertOne(point(SYMBOL, 100, 65));
+
+        assertThat(markets.copy(SYSTEM, market(SYMBOL, 0, 80))).isTrue();
+
+        assertThat(database.getCollection("price_history").find().sort(new Document("at", 1))
+                .map(point -> point.getInteger("purchasePrice")).into(new ArrayList<>())).containsExactly(80, 65);
+    }
+
+    @Test
+    void aPointAlreadyAtTheNewReadTimeIsReplacedNotDoubled() {
+        save(SYMBOL, 86_400, 72);
+        database.getCollection("price_history").insertOne(point(SYMBOL, 100, 65));
+        Market read = market(SYMBOL, 100, 80);
+
+        markets.save(SYSTEM, read, read.readAt());
+
+        assertThat(database.getCollection("price_history").find()
+                .map(point -> point.getInteger("purchasePrice")).into(new ArrayList<>())).containsExactly(80);
+    }
+
     @Test
     void aCopyReadInTheFutureIsNotTakenAndAFewSecondsAheadIs() {
         assertThat(markets.copy(SYSTEM, market(SYMBOL, 86_400, 50))).isFalse();

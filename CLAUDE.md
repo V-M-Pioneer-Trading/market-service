@@ -21,8 +21,8 @@ Package root `de.vnm.market`. The pull request that adds a file adds its row.
 | File | Owns | Depends on |
 |------|------|------------|
 | `MarketServiceApplication` | Boot entry; Spring Boot's Mongo auto-configuration is off | |
-| `api/MarketController` | `GET /api/market/v1/waypoints/{symbol}/market`, `GET /api/market/v1/systems/{systemSymbol}/markets` the two price history reads, `…/waypoints/{symbol}/goods/{goodSymbol}/history` and `…/systems/{systemSymbol}/goods/{goodSymbol}/history`, `…/systems/{systemSymbol}/opportunities` and `…/goods/{goodSymbol}/supply-chain`, all `@AllowPublic` | `service/MarketService`, `service/PriceHistoryService`, `service/OpportunityService`, `service/SupplyChainService` |
-| `service/SupplyChainService` | The supply chain: one game read when the current universe's chain is missing (none before a reset date is stored), a pause of 1 min doubling to 1 h after a failure; the read, stored only: breadth first, each good once, at most 20 steps and 200 goods | `client`, `repository` |
+| `api/MarketController` | `GET /api/market/v1/waypoints/{symbol}/market`, `GET /api/market/v1/systems/{systemSymbol}/markets` and the two price history reads, `…/waypoints/{symbol}/goods/{goodSymbol}/history` and `…/systems/{systemSymbol}/goods/{goodSymbol}/history`, `…/systems/{systemSymbol}/opportunities` and `…/goods/{goodSymbol}/supply-chain`, all `@AllowPublic` | `service/MarketService`, `service/PriceHistoryService`, `service/OpportunityService`, `service/SupplyChainService` |
+| `service/SupplyChainService` | The supply chain: one game read when the current universe's chain is missing (none before a reset date is stored), a pause of 1 min doubling to 1 h after a failed game read or save, gone once there is nothing to read; the read, stored only: breadth first, each good once, at most 20 steps and 200 goods | `client`, `repository` |
 | `repository/SupplyChainRepository` | The `supply_chain` collection: one document, the chain and the reset date it was read for | the `market` database bean |
 | `config/SupplyChainConfig` | The 10 s timer (`market.supply-chain.enabled`, off only in tests) | `service` |
 | `service/OpportunityService` | The opportunities read, stored only: limit 1 to 1000, distance added from the stored coordinates | `repository` |
@@ -31,7 +31,7 @@ Package root `de.vnm.market`. The pull request that adds a file adds its row.
 | `config/WaypointCoordinatesConfig` | navigation-service's address and the timer, 60 s after the last pass (`market.waypoint-coordinates.enabled`, off only in tests) | `client`, `service` |
 | `repository/OpportunityRepository` | The `opportunities` collection: which pairs there are, the recompute in the price transaction, its indexes, the snapshot read with both read times | the `market` database and client beans |
 | `repository/WaypointRepository` | The `waypoints` collection: where each waypoint is | the `market` database bean |
-| `service/PriceHistoryService` | The history reads, stored only: symbols and window checked; at most 1000 points for a market, 2000 for a system; `lastSeenAt` is the stored price's `readAt` | `repository` |
+| `service/PriceHistoryService` | The history reads, stored only: symbols and window checked; at most 1000 points for a market, 2000 for a system plus one earlier point per market; `lastSeenAt` is the stored price's `readAt` | `repository` |
 | `service/MarketService` | Who gets the stored market and who a live read (visitor: stored or 401; session: stored if the game was asked within 60 s; `forceRefresh`: live); the system read is stored only | `client`, `repository` |
 | `service/NavigationCopy` | One pass takes navigation-service's stored markets, one request at a time; newer wins; goes once the scouts write here | `client`, `repository` |
 | `client/NavigationClient` | navigation-service's stored reads, without a credential, 5 s each; a row without `X-Read-At` is nothing | |
@@ -106,8 +106,9 @@ In tests, `support/TestEnvironment` gives every `@SpringBootTest` its environmen
     (stored before the history, or by an older image), which has none until its next save.
     History has no retention: it goes with the reset.
 11. **A read time in the future freezes nothing.** More than a minute ahead of this server's clock,
-    a stored time is neither later nor fresh, and a copied one is not taken. The next save of that
-    market replaces it and deletes the market's points from the future.
+    a stored time is neither later nor fresh, and a copied one is not taken. The next priced save of
+    that market replaces it and deletes the market's points after the new read time if it is a live
+    read, and only those from the future if it is a copy, which may be old.
 
 12. **An opportunity is two stored prices, never ships.** A good is bought where its type is
     `EXPORT` or `EXCHANGE` and sold where it is `IMPORT` or `EXCHANGE`; two different markets, a

@@ -45,6 +45,7 @@ public class SupplyChainService {
     private final Clock clock;
     private Duration pause = Duration.ZERO;
     private Instant notBefore = Instant.MIN;
+    private boolean storeFailing;
 
     @Autowired
     public SupplyChainService(SpaceTradersClient game, UniverseStateRepository universe,
@@ -65,16 +66,32 @@ public class SupplyChainService {
      * Reads the chain from the game if none of the stored reset date is stored and no pause is
      * running. Never throws. No stored reset date: nothing yet, because storing the first one
      * empties the store.
+     *
+     * <p>The store is looked at on every call. A failure there costs no game call, so it starts no
+     * pause (one WARN per streak), and nothing to read ends a running one.
      */
     public void poll() {
+        Optional<Instant> resetDate;
+        try {
+            resetDate = universe.resetDate();
+            if (resetDate.isEmpty() || chains.resetDate().equals(resetDate)) {
+                storeFailing = false;
+                pause = Duration.ZERO;
+                notBefore = Instant.MIN;
+                return;
+            }
+            storeFailing = false;
+        } catch (RuntimeException e) {
+            if (!storeFailing) {
+                log.warn("Looking for the supply chain failed, will retry: {}", e.getMessage());
+                storeFailing = true;
+            }
+            return;
+        }
         if (clock.instant().isBefore(notBefore)) {
             return;
         }
         try {
-            Optional<Instant> resetDate = universe.resetDate();
-            if (resetDate.isEmpty() || chains.resetDate().equals(resetDate)) {
-                return;
-            }
             Map<String, List<String>> chain = game.fetchSupplyChain();
             universe.unlessReset(resetDate, () -> chains.save(resetDate.get(), chain));
             pause = Duration.ZERO;
