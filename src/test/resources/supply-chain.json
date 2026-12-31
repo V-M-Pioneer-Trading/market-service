@@ -1,0 +1,7 @@
+{"data":{"exportToImportMap":{
+  "FAB_MATS":["IRON","QUARTZ_SAND"],
+  "IRON":["IRON_ORE"],
+  "FUEL":["HYDROCARBON"],
+  "MACHINERY":["IRON"],
+  "SHIP_PLATING":["MACHINERY","ALUMINUM"]
+}}}

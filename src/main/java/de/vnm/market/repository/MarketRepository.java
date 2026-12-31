@@ -5,6 +5,7 @@ import com.mongodb.client.MongoClient;
 import com.mongodb.client.MongoCollection;
 import com.mongodb.client.MongoDatabase;
 import com.mongodb.client.model.Filters;
+import com.mongodb.client.model.Indexes;
 import com.mongodb.client.model.ReplaceOptions;
 import com.mongodb.client.model.Sorts;
 import com.mongodb.client.model.Updates;
@@ -25,7 +26,7 @@ import org.springframework.stereotype.Repository;
 
 /**
  * The {@code markets} collection, one document per waypoint. {@code goods} (the prices) is absent
- * when none is known. No index: a system has a few dozen markets.
+ * when none is known. One index, on {@code system}.
  */
 @Repository
 public class MarketRepository {
@@ -44,6 +45,7 @@ public class MarketRepository {
     private final MongoDatabase database;
     private final PriceHistoryRepository history;
     private final OpportunityRepository opportunities;
+    private volatile boolean indexed;
 
     public MarketRepository(MongoClient client, MongoDatabase database, PriceHistoryRepository history,
             OpportunityRepository opportunities) {
@@ -60,6 +62,11 @@ public class MarketRepository {
 
     /** The stored markets of one system, sorted by waypoint symbol. */
     public List<Market> inSystem(String systemSymbol) {
+        // Made on the first read, not at startup; a reset keeps it.
+        if (!indexed) {
+            markets().createIndex(Indexes.ascending("system"));
+            indexed = true;
+        }
         List<Market> found = new ArrayList<>();
         for (Document document : markets().find(Filters.eq("system", systemSymbol)).sort(Sorts.ascending("_id"))) {
             found.add(market(document));
