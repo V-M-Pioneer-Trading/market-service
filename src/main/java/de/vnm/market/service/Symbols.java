@@ -29,6 +29,15 @@ final class Symbols {
         return waypointSymbol.substring(0, lastDash);
     }
 
+    private static final Pattern GOOD = Pattern.compile("[A-Z0-9_]{1,64}");
+
+    static void requireGood(String goodSymbol) {
+        // The refused text is not repeated: the message is logged.
+        if (!GOOD.matcher(goodSymbol).matches()) {
+            throw new IllegalArgumentException("Invalid good symbol");
+        }
+    }
+
     static String requireSystem(String systemSymbol) {
         requireWellFormed(systemSymbol, "system");
         return systemSymbol;

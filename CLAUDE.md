@@ -21,7 +21,10 @@ Package root `de.vnm.market`. The pull request that adds a file adds its row.
 | File | Owns | Depends on |
 |------|------|------------|
 | `MarketServiceApplication` | Boot entry; Spring Boot's Mongo auto-configuration is off | |
-| `api/MarketController` | `GET /api/market/v1/waypoints/{symbol}/market`, `GET /api/market/v1/systems/{systemSymbol}/markets` the two price history reads, `…/waypoints/{symbol}/goods/{goodSymbol}/history` and `…/systems/{systemSymbol}/goods/{goodSymbol}/history`, and `…/systems/{systemSymbol}/opportunities`, all `@AllowPublic` | `service/MarketService`, `service/PriceHistoryService`, `service/OpportunityService` |
+| `api/MarketController` | `GET /api/market/v1/waypoints/{symbol}/market`, `GET /api/market/v1/systems/{systemSymbol}/markets` the two price history reads, `…/waypoints/{symbol}/goods/{goodSymbol}/history` and `…/systems/{systemSymbol}/goods/{goodSymbol}/history`, `…/systems/{systemSymbol}/opportunities` and `…/goods/{goodSymbol}/supply-chain`, all `@AllowPublic` | `service/MarketService`, `service/PriceHistoryService`, `service/OpportunityService`, `service/SupplyChainService` |
+| `service/SupplyChainService` | The supply chain: one game read when the current universe's chain is missing (none before a reset date is stored), a pause of 1 min doubling to 1 h after a failure; the read, stored only: breadth first, each good once, at most 20 steps and 200 goods | `client`, `repository` |
+| `repository/SupplyChainRepository` | The `supply_chain` collection: one document, the chain and the reset date it was read for | the `market` database bean |
+| `config/SupplyChainConfig` | The 10 s timer (`market.supply-chain.enabled`, off only in tests) | `service` |
 | `service/OpportunityService` | The opportunities read, stored only: limit 1 to 1000, distance added from the stored coordinates | `repository` |
 | `service/WaypointCoordinates` | One pass reads the waypoint listing of each system that has a market without coordinates; never part of a price write | `client`, `repository` |
 | `client/WaypointClient` | navigation-service's stored waypoint listing, without a credential, 5 s | |
@@ -38,8 +41,8 @@ Package root `de.vnm.market`. The pull request that adds a file adds its row.
 | `service/Symbols` | Waypoint and system symbols checked before they are used (copy) | |
 | `repository/MarketRepository` | The `markets` collection, and the one save rule: an answer without prices never replaces stored prices, an older one never a later one; prices, their history points and the market's opportunities are one transaction | the `market` database and client beans, `repository/PriceHistoryRepository`, `repository/OpportunityRepository` |
 | `repository/PriceHistoryRepository` | The `price_history` collection, one document per changed price of a good at a market, its two indexes (made before the first write) and its two queries | the `market` database bean |
-| `client/SpaceTradersClient` | The one game read, a waypoint's market, through st-gateway (`ST_GATEWAY_URL`) with the caller's `Authorization`; one INFO line per call (copy, market part) | |
-| `model/` | `Market`, `SystemMarkets`, the price history and the opportunities, as answered; `Position` of a waypoint | |
+| `client/SpaceTradersClient` | The two game reads through st-gateway (`ST_GATEWAY_URL`): a waypoint's market with the caller's `Authorization` (copy, market part), and the supply chain without a credential; one INFO line per call | |
+| `model/` | `Market`, `SystemMarkets`, the price history, the opportunities and the supply chain, as answered; `Position` of a waypoint | |
 | `exception/` | `ApiException` and its problem-detail answers; a store failure is a 503 | |
 | `api/HealthController` | `/health` and `/api/market/health`: `{"status":"ok","store":"up"\|"down"}`, always 200, from memory | `service/StoreProbe` |
 | `service/StoreProbe` | Every 10 s, one read of `universe_state`; remembers whether it worked (`down` until the first success) | `repository` |
@@ -75,7 +78,9 @@ In tests, `support/TestEnvironment` gives every `@SpringBootTest` its environmen
    document or a parameter. This service states facts about markets; the planner decides.
 2. **It never calls SpaceTraders directly and holds no game token.** A live read goes through
    st-gateway with the caller's own `Authorization`, byte for byte, and only for a verified
-   caller: a visitor never causes a game call.
+   caller: a visitor never causes a game call. The one read the service makes on its own is the
+   supply chain, once per universe, without `Authorization` (st-gateway then injects the game
+   token and uses its `background` lane).
 3. **The store may be down at any time, startup included.** Nothing on the startup path waits
    for MongoDB, index creation included. Both health paths answer 200 from memory and name the
    state of the store.

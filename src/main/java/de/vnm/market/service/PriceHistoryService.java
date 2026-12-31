@@ -15,7 +15,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
 import java.util.function.Function;
-import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import org.springframework.stereotype.Service;
 
@@ -26,7 +25,6 @@ public class PriceHistoryService {
     static final int MARKET_LIMIT = 1000;
     static final int SYSTEM_LIMIT = 2000;
     private static final Duration DEFAULT_WINDOW = Duration.ofHours(24);
-    private static final Pattern GOOD = Pattern.compile("[A-Z0-9_]{1,64}");
 
     private final PriceHistoryRepository history;
     private final MarketRepository markets;
@@ -38,7 +36,7 @@ public class PriceHistoryService {
 
     public PriceHistory atMarket(String waypointSymbol, String goodSymbol) {
         Symbols.systemOf(waypointSymbol);
-        requireGood(goodSymbol);
+        Symbols.requireGood(goodSymbol);
         PriceHistoryRepository.Points found = history.atMarket(waypointSymbol, goodSymbol, MARKET_LIMIT);
         Instant lastSeen = markets.find(waypointSymbol)
                 .map(stored -> lastSeen(stored.market(), goodSymbol))
@@ -49,7 +47,7 @@ public class PriceHistoryService {
     /** @param from null: 24 hours before {@code to}; @param to null: now. Both ISO-8601 instants. */
     public SystemPriceHistory inSystem(String systemSymbol, String goodSymbol, String from, String to) {
         Symbols.requireSystem(systemSymbol);
-        requireGood(goodSymbol);
+        Symbols.requireGood(goodSymbol);
         Instant end = to == null ? Instant.now() : instant(to, "to");
         Instant start = from == null ? end.minus(DEFAULT_WINDOW) : instant(from, "from");
         if (start.isAfter(end)) {
@@ -75,13 +73,6 @@ public class PriceHistoryService {
         boolean listed = market != null && market.tradeGoods() != null && market.tradeGoods().stream()
                 .map(MarketTradeGood::symbol).anyMatch(goodSymbol::equals);
         return listed ? market.readAt() : null;
-    }
-
-    private static void requireGood(String goodSymbol) {
-        // The refused text is not repeated: the message is logged.
-        if (!GOOD.matcher(goodSymbol).matches()) {
-            throw new IllegalArgumentException("Invalid good symbol");
-        }
     }
 
     /** A year of four digits, so that every instant taken fits the store's date. */

@@ -6,11 +6,13 @@ import de.vnm.market.introspection.web.AllowPublic;
 import de.vnm.market.model.Market;
 import de.vnm.market.model.PriceHistory;
 import de.vnm.market.model.SystemOpportunities;
+import de.vnm.market.model.SupplyChain;
 import de.vnm.market.model.SystemMarkets;
 import de.vnm.market.model.SystemPriceHistory;
 import de.vnm.market.service.MarketService;
 import de.vnm.market.service.OpportunityService;
 import de.vnm.market.service.PriceHistoryService;
+import de.vnm.market.service.SupplyChainService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.media.Content;
@@ -34,8 +36,11 @@ public class MarketController {
     private final PriceHistoryService history;
 
     private final OpportunityService opportunities;
+    private final SupplyChainService supplyChain;
 
-    public MarketController(MarketService markets, PriceHistoryService history, OpportunityService opportunities) {
+    public MarketController(MarketService markets, PriceHistoryService history, OpportunityService opportunities,
+            SupplyChainService supplyChain) {
+        this.supplyChain = supplyChain;
         this.opportunities = opportunities;
         this.markets = markets;
         this.history = history;
@@ -186,5 +191,34 @@ public class MarketController {
             @Parameter(description = "Most rows to answer, 1 to 1000")
             @RequestParam(defaultValue = "100") int limit) {
         return opportunities.inSystem(systemSymbol, limit);
+    }
+
+    @Operation(
+            summary = "What a good is made from and what it is used for",
+            description = "Stored data only, for everybody: never a game call. `goods` is the asked good first, "
+                    + "then everything it is made from, step by step down to goods nothing is made from, each "
+                    + "once; `madeFrom` is empty for such a raw good. `usedFor` is what is made directly from the "
+                    + "asked good. While no chain is stored `known` is false, `madeFrom` and `usedFor` are absent: "
+                    + "not known yet, which is not raw. With `system`, every good lists the waypoints of that "
+                    + "system whose stored market exports and imports it; a market that is not stored "
+                    + "(`marketsStored` counts those that are) may trade it too. No prices.")
+    @ApiResponses({
+            @ApiResponse(responseCode = "200", description = "The chain",
+                    content = @Content(mediaType = "application/json",
+                            schema = @Schema(implementation = SupplyChain.class))),
+            @ApiResponse(responseCode = "400", description = "Malformed good or system symbol", content = @Content),
+            @ApiResponse(responseCode = "401", description = "auth-service says a presented token is not active",
+                    content = @Content),
+            @ApiResponse(responseCode = "503", description = "The store or auth-service is unavailable",
+                    content = @Content)
+    })
+    @AllowPublic
+    @GetMapping("/goods/{goodSymbol}/supply-chain")
+    public SupplyChain supplyChain(
+            @Parameter(description = "Trade good symbol, e.g. FAB_MATS")
+            @PathVariable String goodSymbol,
+            @Parameter(description = "System symbol, e.g. X1-FQ86: adds where each good is traded there")
+            @RequestParam(required = false) String system) {
+        return supplyChain.of(goodSymbol, system);
     }
 }
