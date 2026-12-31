@@ -9,8 +9,11 @@ import java.util.regex.Pattern;
  */
 final class Symbols {
 
-    /** Whitespace and URL delimiters have no place in a symbol. */
-    private static final Pattern ILLEGAL = Pattern.compile("[\\s/?#%\\\\]");
+    /** Characters that could break a log line. */
+    private static final Pattern UNPRINTABLE = Pattern.compile("[\\p{Cc}\\p{Cf}\\p{Zl}\\p{Zp}]");
+
+    /** Whitespace, URL delimiters and control characters have no place in a symbol. */
+    private static final Pattern ILLEGAL = Pattern.compile("[\\s/?#%\\\\]|" + UNPRINTABLE.pattern());
 
     private Symbols() {
     }
@@ -33,7 +36,9 @@ final class Symbols {
 
     private static void requireWellFormed(String symbol, String kind) {
         if (symbol == null || symbol.isBlank() || ILLEGAL.matcher(symbol).find()) {
-            throw new IllegalArgumentException("Invalid " + kind + " symbol: " + symbol);
+            // The message is logged, so it never repeats such a character.
+            throw new IllegalArgumentException("Invalid " + kind + " symbol: "
+                    + (symbol == null ? null : UNPRINTABLE.matcher(symbol).replaceAll("?")));
         }
     }
 }
