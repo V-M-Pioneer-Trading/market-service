@@ -21,7 +21,8 @@ Package root `de.vnm.market`. The pull request that adds a file adds its row.
 | File | Owns | Depends on |
 |------|------|------------|
 | `MarketServiceApplication` | Boot entry; Spring Boot's Mongo auto-configuration is off | |
-| `api/MarketController` | `GET /api/market/v1/waypoints/{symbol}/market` and `GET /api/market/v1/systems/{systemSymbol}/markets`, both `@AllowPublic` | `service/MarketService` |
+| `api/MarketController` | `GET /api/market/v1/waypoints/{symbol}/market`, `GET /api/market/v1/systems/{systemSymbol}/markets` and the two price history reads, `…/waypoints/{symbol}/goods/{goodSymbol}/history` and `…/systems/{systemSymbol}/goods/{goodSymbol}/history`, all `@AllowPublic` | `service/MarketService`, `service/PriceHistoryService` |
+| `service/PriceHistoryService` | The history reads, stored only: symbols and window checked; at most 1000 points for a market, 2000 for a system; `lastSeenAt` is the stored price's `readAt` | `repository` |
 | `service/MarketService` | Who gets the stored market and who a live read (visitor: stored or 401; session: stored if the game was asked within 60 s; `forceRefresh`: live); the system read is stored only | `client`, `repository` |
 | `service/NavigationCopy` | One pass takes navigation-service's stored markets, one request at a time; newer wins; goes once the scouts write here | `client`, `repository` |
 | `client/NavigationClient` | navigation-service's stored reads, without a credential, 5 s each; a row without `X-Read-At` is nothing | |
@@ -29,9 +30,10 @@ Package root `de.vnm.market`. The pull request that adds a file adds its row.
 | `client/MarketJson` | The game's market object to `Market`; a price or volume that is not a whole number is a 502 | |
 | `service/SingleFlight` | One game call per waypoint at a time; a caller who joins it waits at most 10 s, then 504 (copy) | |
 | `service/Symbols` | Waypoint and system symbols checked before they are used (copy) | |
-| `repository/MarketRepository` | The `markets` collection, and the one save rule: an answer without prices never replaces stored prices | the `market` database bean |
+| `repository/MarketRepository` | The `markets` collection, and the one save rule: an answer without prices never replaces stored prices, an older one never a later one; prices and their history points are one transaction | the `market` database and client beans, `repository/PriceHistoryRepository` |
+| `repository/PriceHistoryRepository` | The `price_history` collection, one document per changed price of a good at a market, its two indexes (made before the first write) and its two queries | the `market` database bean |
 | `client/SpaceTradersClient` | The one game read, a waypoint's market, through st-gateway (`ST_GATEWAY_URL`) with the caller's `Authorization`; one INFO line per call (copy, market part) | |
-| `model/` | `Market` and `SystemMarkets`, as answered | |
+| `model/` | `Market`, `SystemMarkets` and the price history, as answered | |
 | `exception/` | `ApiException` and its problem-detail answers; a store failure is a 503 | |
 | `api/HealthController` | `/health` and `/api/market/health`: `{"status":"ok","store":"up"\|"down"}`, always 200, from memory | `service/StoreProbe` |
 | `service/StoreProbe` | Every 10 s, one read of `universe_state`; remembers whether it worked (`down` until the first success) | `repository` |
@@ -87,6 +89,10 @@ In tests, `support/TestEnvironment` gives every `@SpringBootTest` its environmen
 8. **Every handler declares exactly one credential requirement, on the handler method**, and a
    public mutation is refused at startup. A public read sends no header and needs no preflight.
 9. **Limits are constants, not settings.** Timeouts, intervals and pool sizes are fixed in code.
+10. **The last point of a good is its stored price.** Both are written by `MarketRepository.save`,
+    in one transaction and inside `unlessReset`; nothing else writes prices or points. A point is
+    added only when a price differs from the stored one. History has no retention: it goes with
+    the reset.
 
 ---
 

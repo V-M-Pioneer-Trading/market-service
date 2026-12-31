@@ -4,8 +4,11 @@ import de.vnm.market.auth.CallerAttributes;
 import de.vnm.market.auth.Session;
 import de.vnm.market.introspection.web.AllowPublic;
 import de.vnm.market.model.Market;
+import de.vnm.market.model.PriceHistory;
 import de.vnm.market.model.SystemMarkets;
+import de.vnm.market.model.SystemPriceHistory;
 import de.vnm.market.service.MarketService;
+import de.vnm.market.service.PriceHistoryService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.media.Content;
@@ -26,9 +29,11 @@ import org.springframework.web.bind.annotation.RestController;
 public class MarketController {
 
     private final MarketService markets;
+    private final PriceHistoryService history;
 
-    public MarketController(MarketService markets) {
+    public MarketController(MarketService markets, PriceHistoryService history) {
         this.markets = markets;
+        this.history = history;
     }
 
     @Operation(
@@ -87,5 +92,64 @@ public class MarketController {
             @Parameter(description = "System symbol, e.g. X1-FQ86")
             @PathVariable String systemSymbol) {
         return markets.system(systemSymbol);
+    }
+
+    @Operation(
+            summary = "The price history of a good at a market",
+            description = "Stored data only, for everybody: never a game call. A point is written when a price "
+                    + "changed, and points are kept until the game resets. Oldest first; the newest 1000 at "
+                    + "most, and `truncated` says whether older ones were left out. `lastSeenAt` is when the "
+                    + "stored current price was read, absent when none is stored. Empty when nothing is stored.")
+    @ApiResponses({
+            @ApiResponse(responseCode = "200", description = "The history",
+                    content = @Content(mediaType = "application/json",
+                            schema = @Schema(implementation = PriceHistory.class))),
+            @ApiResponse(responseCode = "400", description = "Malformed waypoint or good symbol",
+                    content = @Content),
+            @ApiResponse(responseCode = "401", description = "auth-service says a presented token is not active",
+                    content = @Content),
+            @ApiResponse(responseCode = "503", description = "The store or auth-service is unavailable",
+                    content = @Content)
+    })
+    @AllowPublic
+    @GetMapping("/waypoints/{symbol}/goods/{goodSymbol}/history")
+    public PriceHistory priceHistory(
+            @Parameter(description = "Waypoint symbol, e.g. X1-FQ86-B29")
+            @PathVariable String symbol,
+            @Parameter(description = "Trade good symbol, e.g. FUEL")
+            @PathVariable String goodSymbol) {
+        return history.atMarket(symbol, goodSymbol);
+    }
+
+    @Operation(
+            summary = "The price history of a good across a system's markets",
+            description = "Stored data only, for everybody: never a game call. For each market: its last point "
+                    + "before `from` (the price in force at the start), then its points from `from` to `to`, "
+                    + "oldest first. The window holds the newest 2000 points at most over all markets, and "
+                    + "`truncated` says whether older ones were left out. Markets are sorted by waypoint symbol; "
+                    + "one with no point up to `to` is left out.")
+    @ApiResponses({
+            @ApiResponse(responseCode = "200", description = "The history",
+                    content = @Content(mediaType = "application/json",
+                            schema = @Schema(implementation = SystemPriceHistory.class))),
+            @ApiResponse(responseCode = "400", description = "Malformed system or good symbol, or window",
+                    content = @Content),
+            @ApiResponse(responseCode = "401", description = "auth-service says a presented token is not active",
+                    content = @Content),
+            @ApiResponse(responseCode = "503", description = "The store or auth-service is unavailable",
+                    content = @Content)
+    })
+    @AllowPublic
+    @GetMapping("/systems/{systemSymbol}/goods/{goodSymbol}/history")
+    public SystemPriceHistory systemPriceHistory(
+            @Parameter(description = "System symbol, e.g. X1-FQ86")
+            @PathVariable String systemSymbol,
+            @Parameter(description = "Trade good symbol, e.g. FUEL")
+            @PathVariable String goodSymbol,
+            @Parameter(description = "Start of the window, ISO-8601 instant; default 24 hours before `to`")
+            @RequestParam(required = false) String from,
+            @Parameter(description = "End of the window, ISO-8601 instant; default now")
+            @RequestParam(required = false) String to) {
+        return history.inSystem(systemSymbol, goodSymbol, from, to);
     }
 }

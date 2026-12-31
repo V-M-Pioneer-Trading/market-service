@@ -1,5 +1,7 @@
 package de.vnm.market.repository;
 
+import com.mongodb.client.ClientSession;
+import com.mongodb.client.MongoClient;
 import com.mongodb.client.MongoCollection;
 import com.mongodb.client.MongoDatabase;
 import com.mongodb.client.model.Filters;
@@ -30,10 +32,14 @@ public class MarketRepository {
     public record Stored(Market market, Instant checkedAt) {
     }
 
+    private final MongoClient client;
     private final MongoDatabase database;
+    private final PriceHistoryRepository history;
 
-    public MarketRepository(MongoDatabase database) {
+    public MarketRepository(MongoClient client, MongoDatabase database, PriceHistoryRepository history) {
+        this.client = client;
         this.database = database;
+        this.history = history;
     }
 
     public Optional<Stored> find(String symbol) {
@@ -52,8 +58,13 @@ public class MarketRepository {
 
     /**
      * The one rule of saving: a market without prices never replaces stored prices (meta#464). The
-     * row then keeps its goods and {@code readAt}, and only {@code checkedAt} moves. Callers write
-     * inside {@link UniverseStateRepository#unlessReset}, which also keeps two writes apart.
+     * row then keeps its goods and {@code readAt}, and only {@code checkedAt} moves. Prices never
+     * replace later read ones either. Callers write inside
+     * {@link UniverseStateRepository#unlessReset}, which also keeps two writes apart.
+     *
+     * <p>Prices and their history points are written in one transaction, so the last point of a
+     * good is always its stored price. {@code history} marks a row whose prices have their points;
+     * a row written before the history, or by an older image, gets them all with its next save.
      */
     public void save(String systemSymbol, Market market, Instant checkedAt) {
         if (market.tradeGoods() == null && markets().updateOne(
@@ -61,8 +72,27 @@ public class MarketRepository {
                 Updates.set("checkedAt", Date.from(checkedAt))).getMatchedCount() > 0) {
             return;
         }
-        markets().replaceOne(Filters.eq(market.symbol()), document(systemSymbol, market, checkedAt),
-                new ReplaceOptions().upsert(true));
+        if (market.tradeGoods() == null) {
+            markets().replaceOne(Filters.eq(market.symbol()), document(systemSymbol, market, checkedAt),
+                    new ReplaceOptions().upsert(true));
+            return;
+        }
+        history.ensureIndexes();
+        // No retry of the whole transaction: it would hold the reset lock and a request thread.
+        try (ClientSession session = client.startSession()) {
+            session.startTransaction();
+            Document stored = markets().find(session, Filters.eq(market.symbol())).first();
+            boolean priced = stored != null && stored.containsKey("goods");
+            if (priced && stored.getDate("readAt").after(Date.from(market.readAt()))) {
+                return; // Closing the session ends the transaction.
+            }
+            history.record(session, systemSymbol, market.symbol(), market.readAt(), market.tradeGoods(),
+                    priced && stored.getBoolean("history", false) ? market(stored).tradeGoods() : List.of());
+            markets().replaceOne(session, Filters.eq(market.symbol()),
+                    document(systemSymbol, market, checkedAt).append("history", true),
+                    new ReplaceOptions().upsert(true));
+            session.commitTransaction();
+        }
     }
 
     /**
