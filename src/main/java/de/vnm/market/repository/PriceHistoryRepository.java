@@ -81,13 +81,12 @@ public class PriceHistoryRepository {
     }
 
     /**
-     * Removes a market's points after {@code latest}, and those already at {@code readAt} of the
+     * Removes a market's points after {@code readAt}, and those already at it of the
      * {@code goods} about to get a point there.
      */
-    void deleteAfter(ClientSession session, String waypointSymbol, Instant latest, Instant readAt,
-            List<MarketTradeGood> goods) {
+    void deleteAfter(ClientSession session, String waypointSymbol, Instant readAt, List<MarketTradeGood> goods) {
         history().deleteMany(session, Filters.and(Filters.eq("market", waypointSymbol), Filters.or(
-                Filters.gt("at", Date.from(latest)),
+                Filters.gt("at", Date.from(readAt)),
                 Filters.and(Filters.eq("at", Date.from(readAt)),
                         Filters.in("good", goods.stream().map(MarketTradeGood::symbol).toList())))));
     }

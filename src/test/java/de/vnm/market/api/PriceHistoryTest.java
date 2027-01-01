@@ -119,12 +119,11 @@ class PriceHistoryTest {
                 .andExpect(jsonPath("$.lastSeenAt").value(T0.toString()));
     }
 
-    /** A live read that waited for the lock while a newer copy was stored, and the copy itself. */
+    /** A live read that waited for the lock while a newer read was stored. */
     @Test
     void anOlderReadThatLosesAddsNoPointAndLeavesTheNewerPrice() throws Exception {
         save(SYMBOL, 60, 90);
         save(SYMBOL, 0, 72);
-        assertThat(markets.copy(SYSTEM, market(SYMBOL, 30, 50))).isFalse();
 
         mvc.perform(get(ONE))
                 .andExpect(jsonPath("$.points.length()").value(1))
@@ -327,25 +326,6 @@ class PriceHistoryTest {
     }
 
     @Test
-    void aCopyReplacesAStoredReadTimeInTheFuture() {
-        save(SYMBOL, 86_400, 72);
-
-        assertThat(markets.copy(SYSTEM, market(SYMBOL, 0, 80))).isTrue();
-        assertThat(markets.find(SYMBOL).orElseThrow().market().tradeGoods().get(0).purchasePrice()).isEqualTo(80);
-    }
-
-    @Test
-    void anOlderCopiedRowOverAFutureReadTimeKeepsTheRealPointsAfterIt() {
-        save(SYMBOL, 86_400, 72);
-        database.getCollection("price_history").insertOne(point(SYMBOL, 100, 65));
-
-        assertThat(markets.copy(SYSTEM, market(SYMBOL, 0, 80))).isTrue();
-
-        assertThat(database.getCollection("price_history").find().sort(new Document("at", 1))
-                .map(point -> point.getInteger("purchasePrice")).into(new ArrayList<>())).containsExactly(80, 65);
-    }
-
-    @Test
     void aPointAlreadyAtTheNewReadTimeIsReplacedNotDoubled() {
         save(SYMBOL, 86_400, 72);
         database.getCollection("price_history").insertOne(point(SYMBOL, 100, 65));
@@ -355,13 +335,6 @@ class PriceHistoryTest {
 
         assertThat(database.getCollection("price_history").find()
                 .map(point -> point.getInteger("purchasePrice")).into(new ArrayList<>())).containsExactly(80);
-    }
-
-    @Test
-    void aCopyReadInTheFutureIsNotTakenAndAFewSecondsAheadIs() {
-        assertThat(markets.copy(SYSTEM, market(SYMBOL, 86_400, 50))).isFalse();
-        assertThat(markets.find(SYMBOL)).isEmpty();
-        assertThat(markets.copy(SYSTEM, market(SYMBOL, 3_630, 50))).isTrue();
     }
 
     private static Market twoGoods(int secondsAfter, int fuelSellPrice) {

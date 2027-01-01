@@ -30,23 +30,10 @@ public class UniverseStateRepository {
         this.database = database;
     }
 
-    /** @param emptiedAt when that was, or null: a document written before it was recorded */
-    public record State(Instant resetDate, Instant emptiedAt) {
-    }
-
-    /** What the stored data belongs to, or empty when no reset date is stored. */
-    public Optional<State> state() {
-        Document state = database.getCollection(COLLECTION).find(Filters.eq(ID)).first();
-        return Optional.ofNullable(state).map(document -> {
-            String emptiedAt = document.getString(EMPTIED_AT);
-            return new State(Instant.parse(document.getString(RESET_DATE)),
-                    emptiedAt == null ? null : Instant.parse(emptiedAt));
-        });
-    }
-
     /** The reset date the store was last emptied for, or empty when none is stored. */
     public Optional<Instant> resetDate() {
-        return state().map(State::resetDate);
+        Document state = database.getCollection(COLLECTION).find(Filters.eq(ID)).first();
+        return Optional.ofNullable(state).map(document -> Instant.parse(document.getString(RESET_DATE)));
     }
 
     /** Empties the stored data, then records the reset it now belongs to. */
@@ -66,7 +53,10 @@ public class UniverseStateRepository {
         }
     }
 
-    /** Also records when: {@code emptiedAt}, so a copy from elsewhere can skip rows read before. */
+    /**
+     * Also records when, as {@code emptiedAt}. Nothing here reads it; an earlier image, which took
+     * over navigation-service's prices (meta#480), skips rows read before it.
+     */
     public void save(Instant resetDate) {
         database.getCollection(COLLECTION).replaceOne(Filters.eq(ID),
                 new Document("_id", ID).append(RESET_DATE, resetDate.toString())

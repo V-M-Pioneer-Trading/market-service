@@ -288,6 +288,26 @@ class MarketRoutesTest {
         assertThat(GATEWAY.received()).isEmpty();
     }
 
+    /** Nothing fills the store by itself: after a reset a price comes back with a signed-in read. */
+    @Test
+    void afterAResetAPriceComesBackOnlyWithASignedInRead() throws Exception {
+        universe.resetTo(Instant.parse("2026-12-20T00:00:00Z"));
+        store(SYMBOL, "X1-AA1", ago(10), true);
+        universe.resetTo(Instant.parse("2026-12-27T00:00:00Z"));
+        GATEWAY.market(SYMBOL, goods(99));
+
+        mvc.perform(get("/api/market/v1/systems/X1-AA1/markets"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.markets").isEmpty());
+        mvc.perform(get(PATH)).andExpect(status().isUnauthorized());
+        assertThat(GATEWAY.received()).isEmpty();
+
+        mvc.perform(signedIn(PATH)).andExpect(status().isOk());
+
+        assertThat(GATEWAY.received()).hasSize(1);
+        mvc.perform(get(PATH)).andExpect(jsonPath("$.tradeGoods[0].purchasePrice").value(99));
+    }
+
     @Test
     void withTheStorePausedEveryReadIs503AndNoGameCallIsSpent() throws Exception {
         var mongo = TestEnvironment.sharedMongo();
